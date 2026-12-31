@@ -40,9 +40,11 @@ INSTALL
   with: change it with "Set Core Association".
 
 OPTIONS (Quick Menu > Core Options)
-  Sprite layers                       Turns the whole thing on or off
-  Output resolution                   1x (default) to 8x
-  Antialiasing                        FXAA (default), SMAA or disabled
+  GPU renderer (restart)              Turns all of this on or off. Off, you get
+                                      the original picture, unfiltered at 1x.
+                                      Reload the game to apply it
+  Output scale                        1x (default) to 8x
+  Antialiasing method                 FXAA (default), SMAA or disabled
   SMAA quality                        Low to ultra
   Respect hand-drawn antialiasing     Avoids dark spots on artwork that's
                                       already smooth. On by default
@@ -57,7 +59,7 @@ OPTIONS (Quick Menu > Core Options)
                                       bars. Off by default
 
   Per game: Core Options > Manage Core Options > Save Game Options.
-  If a game runs slowly, lower the output resolution.
+  If a game runs slowly, lower the output scale.
 
 ROM SETS
   A zip named after another version of the game is recognized by its contents.

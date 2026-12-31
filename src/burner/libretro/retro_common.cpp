@@ -436,9 +436,9 @@ static struct retro_core_option_v2_definition var_fbneo_recompiler_framework = {
 #ifdef NEO_LAYER_RENDERER
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layers = {
 	"fbneo-neogeo-layers",
-	"Sprite layers: GPU renderer (restart)",
+	"Antialiasing: GPU renderer (restart)",
 	NULL,
-	"Group connected sprites with the same zoom factor into layers, and filter each layer on its own before it gets scaled. Requires OpenGL 3.3",
+	"Turns all the Antialiasing options on or off. Disabled, the game is drawn by the original FinalBurn Neo renderer, unfiltered at 1x. Takes effect when the game is loaded again. Requires OpenGL 3.3",
 	NULL,
 	"neogeo",
 	{
@@ -450,7 +450,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layers = {
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_scale = {
 	"fbneo-neogeo-layer-scale",
-	"Sprite layers: output resolution",
+	"Antialiasing: output scale",
 	NULL,
 	"Size of the picture the layers are scaled to",
 	NULL,
@@ -469,7 +469,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_scale = {
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_aa = {
 	"fbneo-neogeo-layer-aa",
-	"Sprite layers: antialiasing",
+	"Antialiasing: antialiasing method",
 	NULL,
 	"Applied to each layer before it gets scaled. FXAA is a single light pass, SMAA is more precise but takes three passes",
 	NULL,
@@ -484,7 +484,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_aa = {
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_smaa = {
 	"fbneo-neogeo-layer-smaa",
-	"Sprite layers: SMAA quality",
+	"Antialiasing: SMAA quality",
 	NULL,
 	"Only used when the antialiasing is set to SMAA",
 	NULL,
@@ -500,7 +500,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_smaa = {
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ends = {
 	"fbneo-neogeo-layer-ends",
-	"Sprite layers: respect hand-drawn antialiasing",
+	"Antialiasing: respect hand-drawn antialiasing",
 	NULL,
 	"FXAA and SMAA blend toward the shade the artist drew at the end of an edge, instead of the color across the edge. Avoids dark spots on artwork that's already smooth",
 	NULL,
@@ -514,7 +514,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ends = {
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_outlines = {
 	"fbneo-neogeo-layer-outlines",
-	"Sprite layers: smooth thin outlines",
+	"Antialiasing: smooth thin outlines",
 	NULL,
 	"FXAA and SMAA smooth both sides of outlines one pixel wide, common on small characters. Disabled, some steps of these outlines stay sharp",
 	NULL,
@@ -528,7 +528,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_outlines = 
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_fsr = {
 	"fbneo-neogeo-layer-fsr",
-	"Sprite layers: upscaling",
+	"Antialiasing: upscaling",
 	NULL,
 	"How layers are resized. FSR1 is smooth, nearest repeats or drops pixels. At 1x this only matters for sprites the game shrinks",
 	NULL,
@@ -543,7 +543,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_fsr = {
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ui = {
 	"fbneo-neogeo-layer-ui",
-	"Sprite layers: filter the UI",
+	"Antialiasing: filter the UI",
 	NULL,
 	"Also apply the filters to the fixed layer, used for scores, credits and text",
 	NULL,
@@ -558,7 +558,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ui = {
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_sharpness = {
 	"fbneo-neogeo-layer-sharpness",
-	"Sprite layers: FSR1 sharpness",
+	"Antialiasing: FSR1 sharpness",
 	NULL,
 	"Strength of the FSR1 sharpening pass (RCAS)",
 	NULL,
@@ -577,7 +577,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_sharpness =
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_debug = {
 	"fbneo-neogeo-layer-debug",
-	"Sprite layers: show grouping",
+	"Antialiasing: show grouping",
 	NULL,
 	"Tint each layer with its own colour",
 	NULL,
