@@ -386,6 +386,12 @@ ifeq ($(INCLUDE_7Z_SUPPORT), 1)
 		$(FBNEO_LIB_DIR)/lib7z/Ppmd7Dec.c
 endif
 
+# Neo Geo sprite layers renderer (desktop OpenGL 3.3)
+ifeq ($(NEO_LAYER_RENDERER), 1)
+	SOURCES_CXX += $(LIBRETRO_DIR)/retro_neo_gl.cpp
+	FBNEO_DEFINES += -DNEO_LAYER_RENDERER
+endif
+
 SOURCES_CXX += $(LIBRETRO_DIR)/libretro.cpp \
 	$(LIBRETRO_DIR)/retro_cdemu.cpp \
 	$(LIBRETRO_DIR)/retro_common.cpp \

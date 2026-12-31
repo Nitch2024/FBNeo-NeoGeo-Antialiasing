@@ -70,6 +70,9 @@
  */
 
 #include "neogeo.h"
+#ifdef NEO_LAYER_RENDERER
+ #include "neo_layers.h"
+#endif
 #include "cd_interface.h"
 #include "burn_ym2610.h"
 #include "bitswap.h"
@@ -4662,6 +4665,9 @@ INT32 NeoRender()
 
 		if (bNeoEnableSprites) NeoRenderSprites();					// Render sprites
 		if (bNeoEnableText)    NeoRenderText();						// Render text layer
+#ifdef NEO_LAYER_RENDERER
+		if (bNeoEnableText)    NeoLayersRenderText();
+#endif
 	}
 
 	return 0;
@@ -5196,6 +5202,9 @@ INT32 NeoFrame()
 			if (bNeoEnableSprites && pBurnDraw) NeoRenderSprites();		// Render sprites
 		}
 		if (bNeoEnableText && pBurnDraw) NeoRenderText();				// Render text layer
+#ifdef NEO_LAYER_RENDERER
+		if (bNeoEnableText && pBurnDraw) NeoLayersRenderText();
+#endif
 	}
 
 	if ( ((nNeoSystemType & NEO_SYS_CD) && (nff0004 & 0x0030) == 0x0030) || (~nNeoSystemType & NEO_SYS_CD) ) {

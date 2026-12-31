@@ -536,10 +536,21 @@ else
 	TARGET := $(TARGET_NAME)_libretro.dll
 	CC ?= gcc
 	CXX ?= g++
-	SHARED := -shared -Wl,-no-undefined -Wl,--version-script=$(VERSION_SCRIPT)
+	SHARED := -shared -Wl,-no-undefined
+	ifeq (,$(findstring clang,$(CXX)))
+		# not supported by lld, exports are marked in the source anyway
+		SHARED += -Wl,--version-script=$(VERSION_SCRIPT)
+	endif
 	LDFLAGS += -static-libgcc -static-libstdc++
 	ENDIANNESS_DEFINES := -DLSB_FIRST
 	SPLIT_UP_LINK = 1
+	ifneq (,$(filter neogeo,$(or $(SUBSET),neogeo)))
+		NEO_LAYER_RENDERER ?= 1
+	endif
+	ifeq ($(SUBSET)$(NEO_LAYER_RENDERER),neogeo1)
+		# keeps it apart from the regular Neo Geo core
+		TARGET := fbneo_neogeo_antialiasing_libretro.dll
+	endif
 endif
 
 # some platforms (3ds, maybe others) are unable to find "main" entry symbol if you build with their sdk
@@ -754,6 +765,9 @@ endif
 
 %.o: %.c
 	$(CC) -c $(OBJOUT)$@ $< $(CFLAGS) $(INCFLAGS)
+
+# shaders are raw strings
+%/retro_neo_gl.o: CXXFLAGS += -std=gnu++11
 
 %.o: %.cpp
 	$(CXX) -c $(OBJOUT)$@ $< $(CXXFLAGS) $(INCFLAGS)

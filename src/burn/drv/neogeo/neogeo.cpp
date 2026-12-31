@@ -1,6 +1,9 @@
 // Neo Geo -- misc. support functions
 
 #include "neogeo.h"
+#ifdef NEO_LAYER_RENDERER
+ #include "neo_layers.h"
+#endif
 #include "bitswap.h"
 
 INT32 nNeoProtectionXor = -1;
@@ -398,6 +401,10 @@ INT32 NeoLoadADPCM(INT32 nOffset, INT32 nNum, UINT8* pDest)
 void NeoClearScreen()
 {
 	UINT32 nColour = (nSpriteEnable == 0xff && (nBurnLayer & 0x10)) ? NeoPalette[0x0FFF] : BurnHighCol(0xff, 0, 0xff, 0);
+
+#ifdef NEO_LAYER_RENDERER
+	NeoLayersBeginFrame(nColour);
+#endif
 
 	if (nColour) {
 		switch (nBurnBpp) {

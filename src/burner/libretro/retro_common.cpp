@@ -1,5 +1,6 @@
 #include "retro_common.h"
 #include "retro_input.h"
+#include "retro_neo_gl.h"
 #ifdef BUILD_PGM2
 #include "retro_pgm2_cards.h"
 #endif
@@ -432,6 +433,149 @@ static struct retro_core_option_v2_definition var_fbneo_recompiler_framework = {
 
 #ifdef BUILD_NEOGEO
 // Neo Geo core options
+#ifdef NEO_LAYER_RENDERER
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layers = {
+	"fbneo-neogeo-layers",
+	"Sprite layers: GPU renderer (restart)",
+	NULL,
+	"Group connected sprites with the same zoom factor into layers, and filter each layer on its own before it gets scaled. Requires OpenGL 3.3",
+	NULL,
+	"neogeo",
+	{
+		{ "enabled", NULL },
+		{ "disabled", NULL },
+		{ NULL, NULL },
+	},
+	"enabled"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_scale = {
+	"fbneo-neogeo-layer-scale",
+	"Sprite layers: output resolution",
+	NULL,
+	"Size of the picture the layers are scaled to",
+	NULL,
+	"neogeo",
+	{
+		{ "1", "1x (320x224)" },
+		{ "2", "2x (640x448)" },
+		{ "3", "3x (960x672)" },
+		{ "4", "4x (1280x896)" },
+		{ "5", "5x (1600x1120)" },
+		{ "6", "6x (1920x1344)" },
+		{ "8", "8x (2560x1792)" },
+		{ NULL, NULL },
+	},
+	"1"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_aa = {
+	"fbneo-neogeo-layer-aa",
+	"Sprite layers: antialiasing",
+	NULL,
+	"Applied to each layer before it gets scaled. FXAA is a single light pass, SMAA is more precise but takes three passes",
+	NULL,
+	"neogeo",
+	{
+		{ "fxaa", "FXAA (light)" },
+		{ "smaa", "SMAA (precise)" },
+		{ "disabled", NULL },
+		{ NULL, NULL },
+	},
+	"fxaa"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_smaa = {
+	"fbneo-neogeo-layer-smaa",
+	"Sprite layers: SMAA quality",
+	NULL,
+	"Only used when the antialiasing is set to SMAA",
+	NULL,
+	"neogeo",
+	{
+		{ "low", NULL },
+		{ "medium", NULL },
+		{ "high", NULL },
+		{ "ultra", NULL },
+		{ NULL, NULL },
+	},
+	"ultra"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ends = {
+	"fbneo-neogeo-layer-ends",
+	"Sprite layers: respect hand-drawn antialiasing",
+	NULL,
+	"FXAA and SMAA blend toward the shade the artist drew at the end of an edge, instead of the color across the edge. Avoids dark spots on artwork that's already smooth",
+	NULL,
+	"neogeo",
+	{
+		{ "enabled", NULL },
+		{ "disabled", NULL },
+		{ NULL, NULL },
+	},
+	"enabled"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_fsr = {
+	"fbneo-neogeo-layer-fsr",
+	"Sprite layers: upscaling",
+	NULL,
+	"How layers are resized. FSR1 is smooth, nearest repeats or drops pixels. At 1x this only matters for sprites the game shrinks",
+	NULL,
+	"neogeo",
+	{
+		{ "all", "FSR1" },
+		{ "zoomed", "Nearest, FSR1 for sprites shrunk by the game" },
+		{ "disabled", "Nearest" },
+		{ NULL, NULL },
+	},
+	"all"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ui = {
+	"fbneo-neogeo-layer-ui",
+	"Sprite layers: filter the UI",
+	NULL,
+	"Also apply the filters to the fixed layer, used for scores, credits and text",
+	NULL,
+	"neogeo",
+	{
+		{ "disabled", NULL },
+		{ "aa", "Antialiasing" },
+		{ "aa-fsr", "Antialiasing and FSR1" },
+		{ NULL, NULL },
+	},
+	"disabled"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_sharpness = {
+	"fbneo-neogeo-layer-sharpness",
+	"Sprite layers: FSR1 sharpness",
+	NULL,
+	"Strength of the FSR1 sharpening pass (RCAS)",
+	NULL,
+	"neogeo",
+	{
+		{ "disabled", NULL },
+		{ "2.0", "2.0 (softest)" },
+		{ "1.5", NULL },
+		{ "1.0", NULL },
+		{ "0.5", NULL },
+		{ "0.2", NULL },
+		{ "0.0", "0.0 (sharpest)" },
+		{ NULL, NULL },
+	},
+	"0.2"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_debug = {
+	"fbneo-neogeo-layer-debug",
+	"Sprite layers: show grouping",
+	NULL,
+	"Tint each layer with its own colour",
+	NULL,
+	"neogeo",
+	{
+		{ "disabled", NULL },
+		{ "enabled", NULL },
+		{ NULL, NULL },
+	},
+	"disabled"
+};
+#endif
 static struct retro_core_option_v2_definition var_fbneo_neogeo_mode = {
 	"fbneo-neogeo-mode",
 	"Neo-Geo mode",
@@ -1108,6 +1252,20 @@ void set_environment()
 	vars_systems.push_back(&var_fbneo_fixed_frameskip);
 
 #ifdef BUILD_NEOGEO
+#ifdef NEO_LAYER_RENDERER
+	if (bIsNeogeoCartGame || nGameType == RETRO_GAME_TYPE_NEOCD)
+	{
+		vars_systems.push_back(&var_fbneo_neogeo_layers);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_scale);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_aa);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_smaa);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_ends);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_fsr);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_ui);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_sharpness);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_debug);
+	}
+#endif
 	// Add the Neo Geo core options
 	if (bIsNeogeoCartGame)
 	{
@@ -1757,6 +1915,53 @@ void check_variables(void)
 			}
 		}
 	}
+
+#ifdef NEO_LAYER_RENDERER
+	if (bIsNeogeoCartGame || nGameType == RETRO_GAME_TYPE_NEOCD)
+	{
+		var.key = var_fbneo_neogeo_layers.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.bEnabled = (strcmp(var.value, "enabled") == 0);
+
+		var.key = var_fbneo_neogeo_layer_scale.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+		{
+			int nScale = atoi(var.value);
+			NeoGLOpt.nScale = (nScale < 1) ? 1 : (nScale > 8) ? 8 : nScale;
+		}
+
+		var.key = var_fbneo_neogeo_layer_aa.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.nAa = (strcmp(var.value, "fxaa") == 0) ? NEO_AA_FXAA : (strcmp(var.value, "smaa") == 0) ? NEO_AA_SMAA : NEO_AA_OFF;
+
+		var.key = var_fbneo_neogeo_layer_smaa.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+		{
+			for (int i = 0; i < 4; i++)
+				if (strcmp(var.value, var_fbneo_neogeo_layer_smaa.values[i].value) == 0) NeoGLOpt.nSmaa = i + 1;
+		}
+
+		var.key = var_fbneo_neogeo_layer_ends.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.bEnds = (strcmp(var.value, "enabled") == 0);
+
+		var.key = var_fbneo_neogeo_layer_fsr.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.nFsr = (strcmp(var.value, "all") == 0) ? NEO_FSR_ALL : (strcmp(var.value, "zoomed") == 0) ? NEO_FSR_ZOOMED : NEO_FSR_OFF;
+
+		var.key = var_fbneo_neogeo_layer_ui.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.nUi = (strcmp(var.value, "aa") == 0) ? NEO_UI_AA : (strcmp(var.value, "aa-fsr") == 0) ? NEO_UI_AA_FSR : NEO_UI_OFF;
+
+		var.key = var_fbneo_neogeo_layer_sharpness.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.fSharpness = (strcmp(var.value, "disabled") == 0) ? -1.0f : (float)atof(var.value);
+
+		var.key = var_fbneo_neogeo_layer_debug.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.bShowLayers = (strcmp(var.value, "enabled") == 0);
+	}
+#endif
 
 #ifdef BUILD_NEOGEO
 	if (bIsNeogeoCartGame)

@@ -1,4 +1,7 @@
 #include "neogeo.h"
+#ifdef NEO_LAYER_RENDERER
+ #include "neo_layers.h"
+#endif
 
 UINT8* NeoZoomROM;
 
@@ -155,6 +158,13 @@ INT32 NeoRenderSprites()
 		}
 	}
 
+#ifdef NEO_LAYER_RENDERER
+	if (bNeoLayersEnabled) {
+		NeoSpriteSource Source = { NeoSpriteROMActive, NeoTileAttribActive, nNeoTileMaskActive, nNeoSpriteFrame04, nNeoSpriteFrame08 };
+		NeoLayersBeginSlice(&Source);
+	}
+#endif
+
 	for (INT32 nBank = 0; nBank < nMaxSpriteBank; nBank++) {
 		INT32 zBank = (nBank + nStart) % MAX_SPRITEBANK;
 		BankAttrib01 = *((UINT16*)(NeoGraphicsRAM + 0x010000 + (zBank << 1)));
@@ -205,6 +215,13 @@ INT32 NeoRenderSprites()
 				nBankXPos -= 0x200;
 			}
 
+#ifdef NEO_LAYER_RENDERER
+			if (bNeoLayersEnabled) {
+				NeoStrip Strip = { zBank, nBankXPos, nBankYPos, nBankXZoom, nBankYZoom, nBankSize, (BankAttrib02 & 0x40) != 0 };
+				NeoLayersAddStrip(&Strip);
+			}
+#endif
+
 			if (nBankXPos >= 0 && nBankXPos < (nNeoScreenWidth - nBankXZoom - 1)) {
 				RenderBank[nBankXZoom]();
 			} else {
@@ -214,6 +231,10 @@ INT32 NeoRenderSprites()
 			}
 		}
 	}
+
+#ifdef NEO_LAYER_RENDERER
+	if (bNeoLayersEnabled) NeoLayersEndSlice();
+#endif
 
 //	bprintf(PRINT_NORMAL, _T("\n"));
 

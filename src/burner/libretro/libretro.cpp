@@ -13,6 +13,7 @@
 #include "retro_memory.h"
 #include "ugui_tools.h"
 #include "retro_video_views.h"
+#include "retro_neo_gl.h"
 #ifdef BUILD_PGM2
 #include "retro_pgm2_cards.h"
 #endif
@@ -48,7 +49,11 @@
 
 #ifdef SUBSET
 #undef APP_TITLE
+#ifdef NEO_LAYER_RENDERER
+#define APP_TITLE "FinalBurn Neo (Neo Geo Antialiasing)"
+#else
 #define APP_TITLE "FinalBurn Neo (" SUBSET " subset)"
+#endif
 #endif
 
 int counter;           // General purpose variable used when debugging
@@ -68,6 +73,10 @@ unsigned nGameType = 0;
 static INT32 nGameWidth = 640;
 static INT32 nGameHeight = 480;
 static INT32 nGameMaximumGeometry;
+#ifdef NEO_LAYER_RENDERER
+extern bool bNeoLayersEnabled;
+static INT32 nNeoMaximumScale = 1;
+#endif
 static INT32 nNextGeometryCall = RETRO_ENVIRONMENT_SET_GEOMETRY;
 
 extern INT32 EnableHiscores;
@@ -1000,6 +1009,115 @@ static void locate_archive(std::vector<located_archive>& pathList, const char* c
 	}
 }
 
+// The content was named after another romset than the one it holds
+static char g_zip_name[128] = "";
+
+// Is every rom the active driver needs in this archive ? Returns how many, or 0 if one is missing
+static int count_driver_roms(const ZipEntry *list, int count)
+{
+	int found = 0;
+	struct BurnRomInfo ri;
+	for (unsigned i = 0; memset(&ri, 0, sizeof(ri)), BurnDrvGetRomInfo(&ri, i) == 0; i++)
+	{
+		if (ri.nCrc == 0 || ri.nLen == 0 || (ri.nType & (BRF_NODUMP | BRF_OPT | BRF_BIOS)))
+			continue;
+		char *name;
+		if (find_rom_by_crc(ri.nCrc, list, count, &name) < 0)
+			return 0;
+		found++;
+	}
+	return found;
+}
+
+// If the archive isn't the complete romset its name says, look for the one it really is.
+// Romsets get renamed, and other emulators use other names (tws96 is twsoc96, shocktro can be shocktroa)
+static unsigned int identify_romset(unsigned int driver)
+{
+	char path[MAX_PATH];
+	ZipEntry *list = NULL;
+	int count = 0;
+
+	g_zip_name[0] = '\0';
+
+	snprintf_nowarn(path, sizeof(path), "%s%c%s", g_rom_dir, PATH_DEFAULT_SLASH_C(), g_driver_name);
+	if (ZipOpen(path) != 0)
+		return driver;
+
+	if (ZipGetList(&list, &count) == 0)
+	{
+		nBurnDrvActive = driver;
+		if (driver >= nBurnDrvCount || count_driver_roms(list, count) == 0)
+		{
+			unsigned int best = driver;
+			int best_count = 0;
+			for (unsigned int i = 0; i < nBurnDrvCount; i++)
+			{
+				nBurnDrvActive = i;
+				if ((BurnDrvGetFlags() & BDF_BOARDROM) || !BurnDrvIsWorking())
+					continue;
+				int n = count_driver_roms(list, count);
+				if (n > best_count)
+				{
+					best_count = n;
+					best = i;
+				}
+			}
+			if (best != driver)
+			{
+				nBurnDrvActive = best;
+				HandleMessage(RETRO_LOG_INFO, "[FBNeo] Archive %s holds romset %s\n", g_driver_name, BurnDrvGetTextA(DRV_NAME));
+				strcpy(g_zip_name, g_driver_name);
+				snprintf_nowarn(g_driver_name, sizeof(g_driver_name), "%s", BurnDrvGetTextA(DRV_NAME));
+				driver = best;
+			}
+		}
+		free_archive_list(list, count);
+	}
+	ZipClose();
+	return driver;
+}
+
+// Other revisions of a rom, usually homebrews getting updates : same name and size, unknown crc
+static void find_unknown_revisions()
+{
+	for (unsigned z = 0; z < g_find_list_path.size(); z++)
+	{
+		ZipEntry *list = NULL;
+		int count = 0;
+
+		if (ZipOpen((char*)g_find_list_path[z].path.c_str()) != 0)
+			continue;
+		if (ZipGetList(&list, &count) == 0)
+		{
+			for (int i = 0; i < nRomCount; i++)
+			{
+				if (pRomFind[i].nState == STAT_OK || pRomFind[i].nState == STAT_SKIP)
+					continue;
+
+				struct BurnRomInfo ri;
+				memset(&ri, 0, sizeof(ri));
+				BurnDrvGetRomInfo(&ri, i);
+				if (ri.nType & (BRF_OPT | BRF_BIOS))
+					continue;
+
+				char *name;
+				uint32_t crc;
+				BurnDrvGetRomName(&name, i, 0);
+				int index = find_rom_by_name(name, list, count, &crc);
+				if (index < 0 || list[index].nLen != ri.nLen)
+					continue;
+
+				HandleMessage(RETRO_LOG_WARN, "[FBNeo] Using unknown revision of %s, crc 0x%08x instead of 0x%08x\n", name, crc, ri.nCrc);
+				pRomFind[i].nZip = z;
+				pRomFind[i].nPos = index;
+				pRomFind[i].nState = STAT_OK;
+			}
+			free_archive_list(list, count);
+		}
+		ZipClose();
+	}
+}
+
 // This code is very confusing. The original code is even more confusing :(
 static bool open_archive()
 {
@@ -1037,6 +1155,8 @@ static bool open_archive()
 
 		locate_archive(g_find_list_path, rom_name);
 	}
+	if (g_zip_name[0])
+		locate_archive(g_find_list_path, g_zip_name);
 
 	if (g_find_list_path.size() > 0)
 	{
@@ -1124,6 +1244,9 @@ static bool open_archive()
 				ZipClose();
 			}
 		}
+
+		if (NULL == pDataRomDesc)
+			find_unknown_revisions();
 
 #ifdef BUILD_NEOGEO
 		if (bIsNeogeoCartGame)
@@ -1651,6 +1774,11 @@ void retro_run()
 
 	if (bShowVideo && pBurnDraw != NULL)
 		bArtworkRedraw = false;
+#ifdef NEO_LAYER_RENDERER
+	if (NeoGLActive())
+		NeoGLPresent(video_cb, pBurnDraw, nGameWidth, nGameHeight, nBurnPitch);
+	else
+#endif
 	video_cb(pBurnDraw, nGameWidth, nGameHeight, nBurnPitch);
 
 	bool updated = false;
@@ -1660,8 +1788,25 @@ void retro_run()
 		UINT32 old_nFrameskipType = nFrameskipType;
 		UINT32 old_nNewWidth = nNewWidth;
 		UINT32 old_nNewHeight = nNewHeight;
+#ifdef NEO_LAYER_RENDERER
+		INT32 old_nNeoScale = NeoGLScale();
+#endif
 
 		check_variables();
+
+#ifdef NEO_LAYER_RENDERER
+		if (NeoGLActive())
+		{
+			bNeoLayersEnabled = NeoGLOpt.bEnabled;
+			if (old_nNeoScale != NeoGLScale())
+			{
+				unsigned nCall = (NeoGLScale() > nNeoMaximumScale) ? RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO : RETRO_ENVIRONMENT_SET_GEOMETRY;
+				struct retro_system_av_info av_info;
+				retro_get_system_av_info(&av_info);
+				environ_cb(nCall, &av_info);
+			}
+		}
+#endif
 
 		apply_dipswitches_from_variables();
 		apply_cheats_from_variables();
@@ -1732,6 +1877,14 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
 	struct retro_game_geometry geom = { (unsigned)nGameWidth, (unsigned)nGameHeight, (unsigned)nGameMaximumGeometry, (unsigned)nGameMaximumGeometry };
 	if (oldMax != 0 && oldMax < nGameMaximumGeometry)
 		nNextGeometryCall = RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO;
+#ifdef NEO_LAYER_RENDERER
+	if (NeoGLScale() > nNeoMaximumScale)
+		nNeoMaximumScale = NeoGLScale();
+	geom.base_width  *= NeoGLScale();
+	geom.base_height *= NeoGLScale();
+	geom.max_width   *= nNeoMaximumScale;
+	geom.max_height  *= nNeoMaximumScale;
+#endif
 
 	geom.aspect_ratio = (float)game_aspect_x / (float)game_aspect_y;
 	if (fLayeredAspect > 0.0f)
@@ -2340,6 +2493,13 @@ static bool retro_load_game_common()
 #endif
 
 	nBurnDrvActive = ((NULL != pDataRomDesc) && (-1 != pRDI->nDescCount)) ? pRDI->nDriverId : BurnDrvGetIndexByName(g_driver_name);
+	g_zip_name[0] = '\0';
+	if (NULL == pDataRomDesc
+#if HAS_CDEMU
+		&& CDEmuImage[0] == '\0'
+#endif
+	)
+		nBurnDrvActive = identify_romset(nBurnDrvActive);
 	if (nBurnDrvActive < nBurnDrvCount) {
 
 		HandleMessage(RETRO_LOG_INFO, "[FBNeo] Romset name: %s\n", g_driver_name);
@@ -2596,6 +2756,19 @@ static bool retro_load_game_common()
 		BurnDrvGetFullSize(&nGameWidth, &nGameHeight);
 		SetRotation();
 		BurnSetResolution(nNewWidth, nNewHeight);
+#ifdef NEO_LAYER_RENDERER
+		bNeoLayersEnabled = false;
+		if ((bIsNeogeoCartGame || nGameType == RETRO_GAME_TYPE_NEOCD) && (NeoGLOpt.bEnabled || NeoGLActive()))
+		{
+			if (NeoGLRequest(environ_cb))
+			{
+				bNeoLayersEnabled = NeoGLOpt.bEnabled;
+				bAllowDepth32 = true;
+			}
+			else
+				HandleMessage(RETRO_LOG_WARN, "[FBNeo] OpenGL 3.3 isn't available, sprite layers are disabled\n");
+		}
+#endif
 		SetColorDepth();
 
 		VideoBufferInit();
@@ -3081,6 +3254,11 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
 
 void retro_unload_game(void)
 {
+#ifdef NEO_LAYER_RENDERER
+	bNeoLayersEnabled = false;
+	nNeoMaximumScale = 1;
+	NeoGLRelease();
+#endif
 	ArtworkLayeredExit();
 	if (nBurnDrvActive != ~0U)
 	{

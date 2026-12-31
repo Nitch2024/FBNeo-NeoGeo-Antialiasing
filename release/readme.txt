@@ -1,0 +1,69 @@
+FinalBurn Neo (Neo Geo Antialiasing) - RetroArch core for Neo Geo games
+=======================================================================
+
+The Neo Geo has no background layers, everything is made of sprites. This core
+groups the sprites that connect to each other and share the same zoom into
+layers. FXAA or SMAA runs on each grouped layer, not on the whole screen, and
+scaled layers go through FSR1. The filtering and scaling run on the GPU.
+
+WHY NOT A NORMAL FXAA/SMAA SHADER?
+  A shader runs on the finished screen, and that's too late for scaled sprites.
+
+  The Neo Geo shrinks sprites by skipping rows and columns of pixels. By the
+  time the screen is finished, those pixels are gone and the outlines are
+  broken into uneven steps. FXAA and SMAA look for clean, regular edges, so
+  they can't smooth these properly, and they can't bring back lost pixels.
+  The jagged pattern also changes with every zoom step, so it shimmers.
+
+  On the finished screen, sprites and background are also one flat picture, so
+  a shader can't tell which edge belongs to what, and it filters the UI too.
+
+  This core does it in the right order: it takes each layer at its original
+  size, with all its pixels, antialiases it, and only then scales it.
+
+It installs next to the regular FinalBurn Neo core and doesn't replace it.
+
+NEEDS
+  - Windows 10 or later, 64-bit, and 64-bit RetroArch
+  - A GPU with OpenGL 3.3
+  - Your own game ROMs and neogeo.zip (not included)
+
+INSTALL
+  1. Copy fbneo_neogeo_antialiasing_libretro.dll  to RetroArch's "cores" folder
+  2. Copy fbneo_neogeo_antialiasing_libretro.info to RetroArch's "info" folder
+  3. In RetroArch, set Settings > Drivers > Video to "glcore", and restart it
+  4. Load Core > Arcade (FinalBurn Neo) (Neo Geo Antialiasing), then load a game
+
+  If the core isn't offered for a game, check that the .info file is there and
+  restart RetroArch. A game added to a playlist keeps the core it was added
+  with: change it with "Set Core Association".
+
+OPTIONS (Quick Menu > Core Options)
+  Sprite layers                       Turns the whole thing on or off
+  Output resolution                   1x (default) to 8x
+  Antialiasing                        FXAA (default), SMAA or disabled
+  SMAA quality                        Low to ultra
+  Respect hand-drawn antialiasing     Avoids dark spots on artwork that's
+                                      already smooth. On by default
+  Upscaling                           FSR1 (default, smooth), nearest (blocky
+                                      pixels), or nearest with FSR1 only for
+                                      sprites the game shrinks. At 1x it only
+                                      matters for those shrunk sprites
+  Filter the UI                       Also filters scores, text and some life
+                                      bars. Off by default
+
+  Per game: Core Options > Manage Core Options > Save Game Options.
+  If a game runs slowly, lower the output resolution.
+
+ROM SETS
+  A zip named after another version of the game is recognized by its contents.
+  A file with the expected name and size but another checksum is accepted, with
+  a warning in the log.
+
+KNOWN ISSUES
+  - With FXAA, a faint dotted column can show at the right edge of the screen
+  - Not tested: Neo Geo CD, save states, run-ahead, GPUs other than Intel
+
+LICENSE
+  Based on FinalBurn Neo, https://github.com/finalburnneo/FBNeo
+  Non-commercial use only, see license.txt.

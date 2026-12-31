@@ -1,95 +1,52 @@
-# FinalBurn Neo
-Official Forum: https://neo-source.com
+# FinalBurn Neo (Neo Geo Antialiasing)
 
-Discord: https://discord.gg/8EGVd9v
+A RetroArch core for Neo Geo games, based on [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) and its [libretro port](https://github.com/libretro/FBNeo).
 
-This is the official repository of FinalBurn Neo, an Emulator for Arcade Games & Select Consoles. It is based on the emulators FinalBurn and old versions of [MAME](https://www.mamedev.org)
+## Why not a normal FXAA/SMAA shader?
 
-FBNeo, or FinalBurn Neo, is a multi-system arcade emulator designed for retro gaming enthusiasts. It emulates a wide range of classic arcade games and consoles, such as Capcom CPS-1, CPS-2, CPS-3, Neo Geo, and Sega System 16, among others. FBNeo focuses on accurate emulation and high performance, supporting advanced features like netplay, rewinding, and shader effects. It's a continuation of the FinalBurn and FinalBurn Alpha projects, aiming to provide a comprehensive and user-friendly platform for preserving and enjoying vintage games on modern systems.
+A post-process shader runs on the finished screen, and that's too late for scaled sprites.
 
-Use of this program and its source code is subject to the license conditions provided in the [license.txt](/src/license.txt) file in the src folder.
+- **Pixels are already lost.** The Neo Geo shrinks sprites by skipping rows and columns of pixels. On the finished screen those pixels are gone and the outlines are broken into uneven steps. FXAA and SMAA look for clean, regular edges, so they can't smooth these properly, and they can't bring back lost pixels. The jagged pattern also changes with every zoom step, so it shimmers.
+- **Everything is one flat picture.** A shader can't tell which edge belongs to a character, the background or the UI, so it mixes them and filters all of it.
 
-# Work in Progress builds
-You can download the latest builds by clicking on the badge below. Please note that the downloads might not be available immediately after a new commit. As this build is of the last commit occasionally you might run into incomplete code, crashes or other issues that [official releases](https://github.com/finalburnneo/FBNeo/releases) will not have.
+The order has to be the other way around: antialias each layer at its original size, with all its pixels, and only then scale it.
 
-[![nightly-release](https://github.com/finalburnneo/FBNeo/actions/workflows/nightly-release.yml/badge.svg)](https://github.com/finalburnneo/FBNeo/releases/tag/latest)
+## How it works
 
-# Ports
+The Neo Geo has no background layers: everything is made of sprites. This core groups the sprites that connect to each other and share the same zoom into layers, then, on the GPU:
 
-macOS [build instructions](README-macOS.md) and [releases](https://github.com/fbn-mac/FBNeo/releases).
+1. Draws each grouped layer at its original size into an offscreen texture
+2. Runs FXAA or SMAA on the grouped layer, not on the whole screen
+3. Scales the layer to its size on screen, with FSR1 or nearest
 
-[LibRetro port](https://github.com/libretro/FBNeo) with builds availble via [RetroArch](https://www.retroarch.com/) for a lot of cool platforms.
+It installs next to the regular FinalBurn Neo core. No ROMs or BIOS files are included.
 
-For SDL1.2 builds just type `make sdl` (requires SDL1.2 and GCC, make, perl and nasm) [instructions](README-SDL.md)
+[comparison/index.html](comparison/index.html) shows 109 games, original and FXAA, full screen at 1x. Clone or download the repository to open it.
 
-For SDL2 builds just type `make sdl2` (requires SDL2, SDL2_image, gcc, make, perl and nasm) [instructions](README-SDL.md) 
+## Install
 
-~~Raspberry Pi [build instructions](README-PI.md).~~
+See [readme.txt](release/readme.txt) for the installation, options and known issues.
 
-# Reporting Issues
+## Build (Windows)
 
-Please raise an issue on the [project GitHub](https://github.com/finalburnneo/FBNeo/issues) or report on the forums at [Neosource](https://neo-source.com)
+In an MSYS2 CLANG64 shell with clang, make and perl:
 
-# What about FB Alpha?
-
-Many of the developers of this project also worked on FB Alpha. Due to a [controversy](https://www.google.com/search?q=capcom+home+arcade+illegal&oq=capcom+home+arcade+illegal), we no longer do, and recommend that everyone use this emulator instead.
-
-# Contributing
-
-We welcome pull requests and other submissions from anyone. We maintain a list of known bugs and features that would be nice to add on the [issue tracker](https://github.com/finalburnneo/FBNeo/issues), some of which would be a good starting point for new contributors. 
-
-One of the focuses of FBNeo is ensuring that the codebase is compilable on older systems. This is for many reasons, not least because older hardware still has a use outside of landfill or being stored in a recycling center, but also it can be a lot of fun porting and running FBNeo to other platforms. Currently, this means we will always aim for [C++03 compliance](https://en.wikipedia.org/wiki/C%2B%2B03) as a minimum. Any pull requests should keep this in mind!
-
-## Notes on Contributions
-
-In the root of the source tree there is an [.editorconfig](https://editorconfig.org/) that mandates:
-
-* tabs for indentation
-* tabs use 4 columns
-
-Please see the following function for some ideas on how naming, brackets and braces should be
-
-
+```sh
+cd src/burner/libretro
+make generate-files SUBSET=neogeo
+make platform=win SUBSET=neogeo CC=clang CXX=clang++ -j8
 ```
-void FunctionName(UINT8 var1, UINT16 var2)
-{
-	UINT64 result;
-	if (var1 * var2 >= 10) {
-		result = var1 * var2;
-	} else {
-		result = var1;
-	}
-}
 
-```
-## Source tree structure
+This makes `fbneo_neogeo_antialiasing_libretro.dll`.
 
-The source for FBNeo is layed out in a similar way to how things were in the days of the original FinalBurn. It's just that there are now more directories and source files as the emulator has grown significantly.
-```
-src/
---/burn			<-- This is where the emulation code lives
-----/devices		<-- This is where emulated devices (EEPROMS, etc) live
-----/drv		<-- This is where the drivers for Games and Systems live
-----/snd		<-- This is where the emulation for sound chips and other sound generating devices live
---/burner		<-- This is where the frontend code lives
---/cpu			<-- This is where the CPU emulation lives
---/dep			<-- This is where external dependencies live (such as libpng)
---/intf			<-- This is where the platform specific code for each platform that FBNeo supports live (e.g. Video and Sound output)
-```
-## Porting FBNeo to different systems
+## Where things are
 
-In the main source tree, you will see in the intf directory various implementations for different platforms. You should look in here when porting to new platforms. We also encourage new ports, and are happy to have them merged in to the main sourcetree. There is probably a project there for someone to re-implement some of the older ports using the intf standard, should they want to.
+| File | What it does |
+|---|---|
+| `src/burn/drv/neogeo/neo_layers.cpp` | Groups sprites into layers |
+| `src/burner/libretro/retro_neo_gl.cpp` | Draws the layers with OpenGL 3.3 |
+| `src/burner/libretro/neo_gl/` | FXAA, SMAA and FSR1 shaders |
 
-For portability we define the following types
-```
-unsigned char   UINT8;
-signed char     INT8;
-unsigned short	UINT16;
-signed short	INT16;
-unsigned int	UINT32;
-signed int      INT32;
-signed int64	INT64;
-unsigned int64  UINT64;
+## License
 
-```
-It is recommended that you take a look at the other #defines and structs in the header files in Burn and Burner, and don't forget that some of the existing code in the intf directory will come in handy for new ports. 
+FinalBurn Neo is for non-commercial use only, see [license.txt](src/license.txt). SMAA and FSR1 are under the MIT license. The original readme is in [README-FBNeo.md](README-FBNeo.md).
