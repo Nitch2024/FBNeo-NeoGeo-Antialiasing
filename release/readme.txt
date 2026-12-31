@@ -39,7 +39,7 @@ INSTALL
   restart RetroArch. A game added to a playlist keeps the core it was added
   with: change it with "Set Core Association".
 
-OPTIONS (Quick Menu > Core Options)
+OPTIONS (Quick Menu > Core Options > Antialiasing Settings)
   Antialiasing Support (restart)      Turns all of this on or off. Off, you get
                                       the original picture, unfiltered at 1x.
                                       Reload the game to apply it

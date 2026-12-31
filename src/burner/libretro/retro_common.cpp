@@ -437,10 +437,10 @@ static struct retro_core_option_v2_definition var_fbneo_recompiler_framework = {
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layers = {
 	"fbneo-neogeo-layers",
 	"Antialiasing: Antialiasing Support (restart)",
-	NULL,
+	"Antialiasing Support (restart)",
 	"Turns all the Antialiasing options on or off. Disabled, the game is drawn by the original FinalBurn Neo renderer, unfiltered at 1x. Takes effect when the game is loaded again. Requires OpenGL 3.3",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "enabled", NULL },
 		{ "disabled", NULL },
@@ -451,10 +451,10 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layers = {
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_scale = {
 	"fbneo-neogeo-layer-scale",
 	"Antialiasing: output scale",
-	NULL,
+	"Output scale",
 	"Size of the picture the layers are scaled to",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "1", "1x (320x224)" },
 		{ "2", "2x (640x448)" },
@@ -470,10 +470,10 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_scale = {
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_aa = {
 	"fbneo-neogeo-layer-aa",
 	"Antialiasing: antialiasing method",
-	NULL,
+	"Antialiasing method",
 	"Applied to each layer before it gets scaled. FXAA is a single light pass, SMAA is more precise but takes three passes",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "fxaa", "FXAA" },
 		{ "smaa-low", "SMAA low" },
@@ -488,10 +488,10 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_aa = {
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ends = {
 	"fbneo-neogeo-layer-ends",
 	"Antialiasing: edges tuning",
-	NULL,
+	"Edges tuning",
 	"FXAA and SMAA blend toward the shade the artist drew at the end of an edge, instead of the color across the edge. Avoids dark spots on artwork that's already smooth",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "enabled", NULL },
 		{ "disabled", NULL },
@@ -502,10 +502,10 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ends = {
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_outlines = {
 	"fbneo-neogeo-layer-outlines",
 	"Antialiasing: smooth thin outlines",
-	NULL,
+	"Smooth thin outlines",
 	"FXAA and SMAA smooth both sides of outlines one pixel wide, common on small characters. Disabled, some steps of these outlines stay sharp",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "enabled", NULL },
 		{ "disabled", NULL },
@@ -516,10 +516,10 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_outlines = 
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_fsr = {
 	"fbneo-neogeo-layer-fsr",
 	"Antialiasing: upscaling for higher resolutions",
-	NULL,
+	"Upscaling for higher resolutions",
 	"How layers are resized. FSR1 is smooth, nearest repeats or drops pixels. At 1x this only matters for sprites the game shrinks",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "all", "FSR1" },
 		{ "zoomed", "Nearest, FSR1 for sprites shrunk by the game" },
@@ -531,10 +531,10 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_fsr = {
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ui = {
 	"fbneo-neogeo-layer-ui",
 	"Antialiasing: filter the UI",
-	NULL,
+	"Filter the UI",
 	"Also apply the filters to the fixed layer, used for scores, credits and text",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "disabled", NULL },
 		{ "aa", "Antialiasing" },
@@ -546,10 +546,10 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ui = {
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_sharpness = {
 	"fbneo-neogeo-layer-sharpness",
 	"Antialiasing: FSR1 sharpness",
-	NULL,
+	"FSR1 sharpness",
 	"Strength of the FSR1 sharpening pass (RCAS)",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "disabled", NULL },
 		{ "2.0", "2.0 (softest)" },
@@ -565,10 +565,10 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_sharpness =
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_debug = {
 	"fbneo-neogeo-layer-debug",
 	"Antialiasing: Debug Mode",
-	NULL,
+	"Debug Mode",
 	"Shows how sprites are grouped: tints each layer with its own colour",
 	NULL,
-	"neogeo",
+	"antialiasing",
 	{
 		{ "disabled", NULL },
 		{ "enabled", NULL },
@@ -1523,6 +1523,13 @@ void set_environment()
 			"neogeo",
 			RETRO_NEOGEO_CAT_DESC,
 			RETRO_NEOGEO_CAT_INFO
+		},
+#endif
+#ifdef NEO_LAYER_RENDERER
+		{
+			"antialiasing",
+			"Antialiasing Settings",
+			"Configure the antialiasing and upscaling of Neo Geo games"
 		},
 #endif
 		{
