@@ -29,8 +29,9 @@ NEEDS
   - Your own game ROMs and neogeo.zip (not included)
 
 INSTALL
-  1. Copy fbneo_neogeo_antialiasing_libretro.dll  to RetroArch's "cores" folder
-  2. Copy fbneo_neogeo_antialiasing_libretro.info to RetroArch's "info" folder
+  1. Close RetroArch
+  2. Drag the "cores" and "info" folders from the zip into your RetroArch
+     folder, the one with retroarch.exe
   3. In RetroArch, set Settings > Drivers > Video to "glcore", and restart it
   4. Load Core > Arcade (FinalBurn Neo) (Neo Geo Antialiasing), then load a game
 
@@ -45,6 +46,9 @@ OPTIONS (Quick Menu > Core Options)
   SMAA quality                        Low to ultra
   Respect hand-drawn antialiasing     Avoids dark spots on artwork that's
                                       already smooth. On by default
+  Smooth thin outlines                Smooths both sides of outlines one pixel
+                                      wide, common on small characters. On by
+                                      default
   Upscaling                           FSR1 (default, smooth), nearest (blocky
                                       pixels), or nearest with FSR1 only for
                                       sprites the game shrinks. At 1x it only

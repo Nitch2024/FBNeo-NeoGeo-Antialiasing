@@ -512,6 +512,20 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ends = {
 	},
 	"enabled"
 };
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_outlines = {
+	"fbneo-neogeo-layer-outlines",
+	"Sprite layers: smooth thin outlines",
+	NULL,
+	"FXAA and SMAA smooth both sides of outlines one pixel wide, common on small characters. Disabled, some steps of these outlines stay sharp",
+	NULL,
+	"neogeo",
+	{
+		{ "enabled", NULL },
+		{ "disabled", NULL },
+		{ NULL, NULL },
+	},
+	"enabled"
+};
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_fsr = {
 	"fbneo-neogeo-layer-fsr",
 	"Sprite layers: upscaling",
@@ -1260,6 +1274,7 @@ void set_environment()
 		vars_systems.push_back(&var_fbneo_neogeo_layer_aa);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_smaa);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_ends);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_outlines);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_fsr);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_ui);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_sharpness);
@@ -1944,6 +1959,10 @@ void check_variables(void)
 		var.key = var_fbneo_neogeo_layer_ends.key;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 			NeoGLOpt.bEnds = (strcmp(var.value, "enabled") == 0);
+
+		var.key = var_fbneo_neogeo_layer_outlines.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.bThin = (strcmp(var.value, "enabled") == 0);
 
 		var.key = var_fbneo_neogeo_layer_fsr.key;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)

@@ -44,7 +44,7 @@ void main() {
 // the outline of a layer is an edge too, even when the layer is black
 static const char NeoPsFxaa[] = R"GLSL(
 uniform sampler2D tSource;
-uniform int uEnds;
+uniform int uEnds, uThin;
 out vec4 oColor;
 
 const int kSteps = 12;
@@ -78,6 +78,26 @@ vec4 EndColor(sampler2D t, ivec2 p, ivec2 side) {
 	return other;
 }
 
+// How much of the pixel across the edge to blend in, from the distance to the ends of that edge
+float EdgeOffset(vec2 pos, float lM, float lOther, float gMin, vec2 across, vec2 along) {
+	float g = abs(lOther - lM);
+	if (g < gMin) return 0.0;
+	float grad = g * 0.25, lEdge = 0.5 * (lOther + lM);
+	vec2 e = pos + across * 0.5;
+	float dA = 0.0, dB = 0.0, lA = 0.0, lB = 0.0;
+	bool endA = false, endB = false;
+	for (int k = 0; k < kSteps && !(endA && endB); k++) {
+		if (!endA) { dA += kStep[k]; lA = At(e - along * dA) - lEdge; endA = abs(lA) >= grad; }
+		if (!endB) { dB += kStep[k]; lB = At(e + along * dB) - lEdge; endB = abs(lB) >= grad; }
+	}
+	if ((((dA < dB) ? lA : lB) < 0.0) == (lM < lEdge)) return 0.0;
+	return 0.5 - min(dA, dB) / (dA + dB);
+}
+
+vec4 Across(ivec2 i, ivec2 side) {
+	return uEnds != 0 ? EndColor(tSource, i, side) : texelFetch(tSource, clamp(i + side, ivec2(0), textureSize(tSource, 0) - 1), 0);
+}
+
 void main() {
 	ivec2 i = ivec2(gl_FragCoord.xy), m = textureSize(tSource, 0) - 1;
 	#define P(x, y) texelFetch(tSource, clamp(i + ivec2(x, y), ivec2(0), m), 0)
@@ -89,40 +109,40 @@ void main() {
 	if (range < max(0.0312, 0.125 * clamp(hi - 1.0, 0.0, 1.0))) { oColor = M; return; }
 
 	float lNW = Luma(P(-1,-1)), lNE = Luma(P(1,-1)), lSW = Luma(P(-1,1)), lSE = Luma(P(1,1));
+	float eH = abs(lNW + lSW - 2.0 * lW) + 2.0 * abs(lN + lS - 2.0 * lM) + abs(lNE + lSE - 2.0 * lE);
+	float eV = abs(lNW + lNE - 2.0 * lN) + 2.0 * abs(lW + lE - 2.0 * lM) + abs(lSW + lSE - 2.0 * lS);
+	bool horz = eH >= eV;
+	bool first = horz ? abs(lN - lM) >= abs(lS - lM) : abs(lW - lM) >= abs(lE - lM);
+
+	vec2 px = 1.0 / vec2(m + 1), pos = gl_FragCoord.xy * px, X = vec2(px.x, 0.0), Y = vec2(0.0, px.y);
+	vec2 across = (horz ? Y : X) * (first ? -1.0 : 1.0);
 
 	// blend isolated pixels
 	float avg = (2.0 * (lN + lS + lW + lE) + lNW + lNE + lSW + lSE) / 12.0;
 	float sub = smoothstep(0.0, 1.0, clamp(abs(avg - lM) / range, 0.0, 1.0));
 	sub = sub * sub * kSubpix;
 
-	float eH = abs(lNW + lSW - 2.0 * lW) + 2.0 * abs(lN + lS - 2.0 * lM) + abs(lNE + lSE - 2.0 * lE);
-	float eV = abs(lNW + lNE - 2.0 * lN) + 2.0 * abs(lW + lE - 2.0 * lM) + abs(lSW + lSE - 2.0 * lS);
-	bool horz = eH >= eV;
-
-	float l1 = horz ? lN : lW, l2 = horz ? lS : lE;
-	float g1 = abs(l1 - lM), g2 = abs(l2 - lM);
-	bool first = g1 >= g2;
-	float grad = max(g1, g2) * 0.25;
-	float lEdge = 0.5 * ((first ? l1 : l2) + lM);
-
-	vec2 px = 1.0 / vec2(m + 1), pos = gl_FragCoord.xy * px;
-	vec2 across = (horz ? vec2(0.0, px.y) : vec2(px.x, 0.0)) * (first ? -1.0 : 1.0);
-	vec2 along = horz ? vec2(px.x, 0.0) : vec2(0.0, px.y);
-
-	// look for both ends of the edge
-	vec2 e = pos + across * 0.5;
-	float dA = 0.0, dB = 0.0, lA = 0.0, lB = 0.0;
-	bool endA = false, endB = false;
-	for (int k = 0; k < kSteps && !(endA && endB); k++) {
-		if (!endA) { dA += kStep[k]; lA = At(e - along * dA) - lEdge; endA = abs(lA) >= grad; }
-		if (!endB) { dB += kStep[k]; lB = At(e + along * dB) - lEdge; endB = abs(lB) >= grad; }
+	vec2 o = vec2(0.0);
+	if (uThin != 0) {
+		// Artwork has outlines one pixel wide, with an edge on both sides: look at all four sides
+		float gMin = range * 0.25;
+		vec2 h = vec2(EdgeOffset(pos, lM, lN, gMin, -Y, X), EdgeOffset(pos, lM, lS, gMin, Y, X));
+		vec2 v = vec2(EdgeOffset(pos, lM, lW, gMin, -X, Y), EdgeOffset(pos, lM, lE, gMin, X, Y));
+		horz = max(h.x, h.y) >= max(v.x, v.y);
+		o = horz ? h : v;
+	} else {
+		// Only the side with the strongest edge
+		float f = EdgeOffset(pos, lM, horz ? (first ? lN : lS) : (first ? lW : lE), 0.0, across, horz ? X : Y);
+		o = first ? vec2(f, 0.0) : vec2(0.0, f);
 	}
 
-	float offset = 0.0;
-	bool nearA = dA < dB;
-	if (((nearA ? lA : lB) < 0.0) != (lM < lEdge)) offset = 0.5 - min(dA, dB) / (dA + dB);
-	if (uEnds != 0 && offset > sub) oColor = mix(M, EndColor(tSource, i, (horz ? ivec2(0, 1) : ivec2(1, 0)) * (first ? -1 : 1)), offset);
-	else oColor = textureLod(tSource, pos + across * max(offset, sub), 0.0);
+	if (max(o.x, o.y) > sub) {
+		ivec2 d = horz ? ivec2(0, 1) : ivec2(1, 0);
+		oColor = M * (1.0 - o.x - o.y);
+		if (o.x > 0.0) oColor += o.x * Across(i, -d);
+		if (o.y > 0.0) oColor += o.y * Across(i, d);
+	}
+	else oColor = textureLod(tSource, pos + across * sub, 0.0);
 }
 )GLSL";
 

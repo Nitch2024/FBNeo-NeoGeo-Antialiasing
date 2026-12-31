@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-NeoGLOptions NeoGLOpt = { false, 1, NEO_AA_FXAA, 4, true, NEO_FSR_ALL, NEO_UI_OFF, 0.2f, false };
+NeoGLOptions NeoGLOpt = { false, 1, NEO_AA_FXAA, 4, true, true, NEO_FSR_ALL, NEO_UI_OFF, 0.2f, false };
 
 #define GL_FUNCS(F) \
 	F(PFNGLACTIVETEXTUREPROC, ActiveTexture) \
@@ -85,7 +85,7 @@ struct Target { GLuint nTex, nFbo; int w, h; };
 
 struct Program {
 	GLuint nId;
-	GLint uSize, uMetrics, uRatio, uScale, uZoom, uSharp, uTint, uFlip, uEnds;
+	GLint uSize, uMetrics, uRatio, uScale, uZoom, uSharp, uTint, uFlip, uEnds, uThin;
 };
 
 struct Vertex {
@@ -99,6 +99,7 @@ static retro_hw_render_callback hw;
 static bool bRequested = false;
 static bool bReady = false;
 static int nBuiltSmaa = -1;
+static bool bBuiltThin;
 
 static GLuint nVao, nVbo;
 static GLuint nTexIndex, nTexPalette, nTexZoom, nTexArea, nTexSearch, nTexImage;
@@ -178,15 +179,17 @@ static bool Build(Program& p, const char* pszName, const std::string& sVertex, c
 	p.uTint    = gl.GetUniformLocation(p.nId, "uTint");
 	p.uFlip    = gl.GetUniformLocation(p.nId, "uFlip");
 	p.uEnds    = gl.GetUniformLocation(p.nId, "uEnds");
+	p.uThin    = gl.GetUniformLocation(p.nId, "uThin");
 	return true;
 }
 
-static bool BuildSmaa(int nPreset)
+static bool BuildSmaa(int nPreset, bool bThin)
 {
 	static const char* const pszPreset[] = { "LOW", "LOW", "MEDIUM", "HIGH", "ULTRA" };
 
-	std::string sLib = std::string("uniform vec4 uMetrics;\n#define SMAA_RT_METRICS uMetrics\n#define SMAA_GLSL_3\n#define SMAA_PRESET_")
-		+ pszPreset[nPreset] + "\n";
+	// Corner detection takes every step of an outline one pixel wide for a corner, and hardly smooths it
+	std::string sLib = std::string("uniform vec4 uMetrics;\n#define SMAA_RT_METRICS uMetrics\n#define SMAA_GLSL_3\n")
+		+ (bThin ? "#define SMAA_DISABLE_CORNER_DETECTION\n" : "") + "#define SMAA_PRESET_" + pszPreset[nPreset] + "\n";
 	std::string sBody;
 	for (size_t i = 0; i < sizeof(SmaaShaderSource) / sizeof(SmaaShaderSource[0]); i++) sBody += SmaaShaderSource[i];
 
@@ -194,6 +197,7 @@ static bool BuildSmaa(int nPreset)
 	std::string sPs = sLib + "#define SMAA_INCLUDE_VS 0\n" + sBody;
 
 	nBuiltSmaa = nPreset;
+	bBuiltThin = bThin;
 	return Build(pEdges,   "smaa edges",   sVs + NeoVsSmaaEdges,   sPs + NeoPsSmaaEdges)
 		&& Build(pWeights, "smaa weights", sVs + NeoVsSmaaWeights, sPs + NeoPsSmaaWeights)
 		&& Build(pBlend,   "smaa blend",   sVs + NeoVsSmaaBlend,   sPs + NeoPsSmaaBlend);
@@ -336,7 +340,7 @@ static void ContextReset()
 		&& Build(pRcas,  "rcas",  sQuad, NeoPsRcas)
 		&& Build(pImage, "image", sFull, NeoPsImage)
 		&& Build(pOut,   "out",   sFull, NeoPsOut)
-		&& (NeoGLOpt.nAa != NEO_AA_SMAA || BuildSmaa(NeoGLOpt.nSmaa))
+		&& (NeoGLOpt.nAa != NEO_AA_SMAA || BuildSmaa(NeoGLOpt.nSmaa, NeoGLOpt.bThin))
 		&& SizeAtlas(1024);
 
 	gl.BindFramebuffer(GL_FRAMEBUFFER, hw.get_current_framebuffer());
@@ -427,6 +431,7 @@ static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target
 		Bind(0, tColor.nTex);
 		Use(pFxaa, tSmooth);
 		gl.Uniform1i(pFxaa.uEnds, NeoGLOpt.bEnds);
+		gl.Uniform1i(pFxaa.uThin, NeoGLOpt.bThin);
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
 		return tSmooth.nTex;
 	}
@@ -808,7 +813,7 @@ void NeoGLPresent(retro_video_refresh_t video_cb, const void* pPixels, int nWidt
 	gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	for (int i = 0; i < 6; i++) gl.BindSampler(i, 0);
 
-	if (NeoGLOpt.nAa == NEO_AA_SMAA && NeoGLOpt.nSmaa != nBuiltSmaa && !BuildSmaa(NeoGLOpt.nSmaa)) bReady = false;
+	if (NeoGLOpt.nAa == NEO_AA_SMAA && (NeoGLOpt.nSmaa != nBuiltSmaa || NeoGLOpt.bThin != bBuiltThin) && !BuildSmaa(NeoGLOpt.nSmaa, NeoGLOpt.bThin)) bReady = false;
 
 	const NeoLayerFrame& f = NeoLayersFrame;
 	bool bLayers = bReady && bNeoLayersEnabled && f.bValid && f.nWidth == nWidth && f.nHeight == nHeight && SizeAtlas(f.nAtlasHeight);
