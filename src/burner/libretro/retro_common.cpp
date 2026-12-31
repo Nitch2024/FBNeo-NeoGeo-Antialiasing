@@ -436,9 +436,9 @@ static struct retro_core_option_v2_definition var_fbneo_recompiler_framework = {
 #ifdef NEO_LAYER_RENDERER
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layers = {
 	"fbneo-neogeo-layers",
-	"Antialiasing: Antialiasing Support (restart)",
-	"Antialiasing Support (restart)",
-	"Turns all the Antialiasing options on or off. Disabled, the game is drawn by the original FinalBurn Neo renderer, unfiltered at 1x. Takes effect when the game is loaded again. Requires OpenGL 3.3",
+	"Antialiasing: Antialiasing support (restart)",
+	"Antialiasing support (restart)",
+	"Turns the antialiasing mod on or off. Only takes effect after restart. Requires OpenGL 3.3",
 	NULL,
 	"antialiasing",
 	{
@@ -541,13 +541,13 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ui = {
 		{ "aa-fsr", "Antialiasing and FSR1" },
 		{ NULL, NULL },
 	},
-	"disabled"
+	"aa"
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_sharpness = {
 	"fbneo-neogeo-layer-sharpness",
-	"Antialiasing: FSR1 sharpness",
-	"FSR1 sharpness",
-	"Strength of the FSR1 sharpening pass (RCAS)",
+	"Antialiasing: Sharpening",
+	"Sharpening",
+	"Sharpens shrunk sprites at all scales, layers at scales higher than x1",
 	NULL,
 	"antialiasing",
 	{

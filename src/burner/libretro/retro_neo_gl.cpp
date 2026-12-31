@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-NeoGLOptions NeoGLOpt = { false, 1, NEO_AA_FXAA, 4, true, true, NEO_FSR_ALL, NEO_UI_OFF, 0.2f, false };
+NeoGLOptions NeoGLOpt = { false, 1, NEO_AA_FXAA, 4, true, true, NEO_FSR_ALL, NEO_UI_AA, 0.2f, false };
 
 #define GL_FUNCS(F) \
 	F(PFNGLACTIVETEXTUREPROC, ActiveTexture) \

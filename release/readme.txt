@@ -40,7 +40,7 @@ INSTALL
   with: change it with "Set Core Association".
 
 OPTIONS (Quick Menu > Core Options > Antialiasing Settings)
-  Antialiasing Support (restart)      Turns all of this on or off. Off, you get
+  Antialiasing support (restart)      Turns all of this on or off. Off, you get
                                       the original picture, unfiltered at 1x.
                                       Reload the game to apply it
   Output scale                        1x (default) to 8x
@@ -51,12 +51,15 @@ OPTIONS (Quick Menu > Core Options > Antialiasing Settings)
   Smooth thin outlines                Smooths both sides of outlines one pixel
                                       wide, common on small characters. On by
                                       default
-  Upscaling for higher resolutions    FSR1 (default, smooth), nearest (blocky
-                                      pixels), or nearest with FSR1 only for
-                                      sprites the game shrinks. Hidden at 1x,
-                                      where it only affects shrunk sprites
+  Upscaling for higher resolutions    FSR1 (default, smooth) or nearest (blocky
+                                      pixels). Hidden at 1x. The third choice
+                                      is nearest, except for sprites the game
+                                      shrinks, which are smoothed
   Filter the UI                       Also filters scores, text and some life
-                                      bars. Off by default
+                                      bars. Antialiasing is on by default
+  Sharpening                          Sharpens shrunk sprites at all scales,
+                                      layers at scales higher than 1x
+  Debug Mode                          Tints each layer with its own color
 
   Per game: Core Options > Manage Core Options > Save Game Options.
   If a game runs slowly, lower the output scale.
