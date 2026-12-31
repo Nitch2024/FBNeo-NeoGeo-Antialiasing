@@ -21,7 +21,7 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 
 It installs next to the regular FinalBurn Neo core. No ROMs or BIOS files are included.
 
-[comparison/index.html](comparison/index.html) shows 109 games, original and FXAA, full screen at 1x. Clone or download the repository to open it.
+**[See the comparison](https://nitch2024.github.io/FBNeo-NeoGeo-Antialiasing/)**: 109 games, original and FXAA, full screen at 1x.
 
 ## Install
 
