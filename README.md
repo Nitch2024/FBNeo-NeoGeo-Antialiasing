@@ -2,6 +2,14 @@
 
 A RetroArch core for Neo Geo games, based on [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) and its [libretro port](https://github.com/libretro/FBNeo).
 
+**SNK vs. Capcom - SVC Chaos**, full screen at 1x
+
+| Original | FXAA |
+| --- | --- |
+| ![SNK vs. Capcom - SVC Chaos, original](https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-Antialiasing/gh-pages/img/svc_original.png) | ![SNK vs. Capcom - SVC Chaos, FXAA](https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-Antialiasing/gh-pages/img/svc_fxaa.png) |
+
+**[See all 109 games](https://nitch2024.github.io/FBNeo-NeoGeo-Antialiasing/)**
+
 ## Why not a normal FXAA/SMAA shader?
 
 A post-process shader runs on the finished screen, and that's too late for scaled sprites.
