@@ -475,32 +475,19 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_aa = {
 	NULL,
 	"neogeo",
 	{
-		{ "fxaa", "FXAA (light)" },
-		{ "smaa", "SMAA (precise)" },
+		{ "fxaa", "FXAA" },
+		{ "smaa-low", "SMAA low" },
+		{ "smaa-medium", "SMAA medium" },
+		{ "smaa-high", "SMAA high" },
+		{ "smaa-ultra", "SMAA ultra" },
 		{ "disabled", NULL },
 		{ NULL, NULL },
 	},
 	"fxaa"
 };
-static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_smaa = {
-	"fbneo-neogeo-layer-smaa",
-	"Antialiasing: SMAA quality",
-	NULL,
-	"Only used when the antialiasing is set to SMAA",
-	NULL,
-	"neogeo",
-	{
-		{ "low", NULL },
-		{ "medium", NULL },
-		{ "high", NULL },
-		{ "ultra", NULL },
-		{ NULL, NULL },
-	},
-	"ultra"
-};
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_ends = {
 	"fbneo-neogeo-layer-ends",
-	"Antialiasing: respect hand-drawn antialiasing",
+	"Antialiasing: edges tuning",
 	NULL,
 	"FXAA and SMAA blend toward the shade the artist drew at the end of an edge, instead of the color across the edge. Avoids dark spots on artwork that's already smooth",
 	NULL,
@@ -1272,7 +1259,6 @@ void set_environment()
 		vars_systems.push_back(&var_fbneo_neogeo_layers);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_scale);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_aa);
-		vars_systems.push_back(&var_fbneo_neogeo_layer_smaa);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_ends);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_outlines);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_fsr);
@@ -1947,13 +1933,15 @@ void check_variables(void)
 
 		var.key = var_fbneo_neogeo_layer_aa.key;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-			NeoGLOpt.nAa = (strcmp(var.value, "fxaa") == 0) ? NEO_AA_FXAA : (strcmp(var.value, "smaa") == 0) ? NEO_AA_SMAA : NEO_AA_OFF;
-
-		var.key = var_fbneo_neogeo_layer_smaa.key;
-		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 		{
-			for (int i = 0; i < 4; i++)
-				if (strcmp(var.value, var_fbneo_neogeo_layer_smaa.values[i].value) == 0) NeoGLOpt.nSmaa = i + 1;
+			static const char* const pszSmaa[] = { "smaa-low", "smaa-medium", "smaa-high", "smaa-ultra" };
+			NeoGLOpt.nAa = (strcmp(var.value, "fxaa") == 0) ? NEO_AA_FXAA : NEO_AA_OFF;
+			for (int i = 0; i < 4; i++) {
+				if (strcmp(var.value, pszSmaa[i]) == 0) {
+					NeoGLOpt.nAa = NEO_AA_SMAA;
+					NeoGLOpt.nSmaa = i + 1;
+				}
+			}
 		}
 
 		var.key = var_fbneo_neogeo_layer_ends.key;

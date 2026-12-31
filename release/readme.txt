@@ -44,9 +44,9 @@ OPTIONS (Quick Menu > Core Options)
                                       the original picture, unfiltered at 1x.
                                       Reload the game to apply it
   Output scale                        1x (default) to 8x
-  Antialiasing method                 FXAA (default), SMAA or disabled
-  SMAA quality                        Low to ultra
-  Respect hand-drawn antialiasing     Avoids dark spots on artwork that's
+  Antialiasing method                 FXAA (default), SMAA low, medium, high or
+                                      ultra, or disabled
+  Edges tuning                        Avoids dark spots on artwork that's
                                       already smooth. On by default
   Smooth thin outlines                Smooths both sides of outlines one pixel
                                       wide, common on small characters. On by
