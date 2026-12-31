@@ -51,10 +51,10 @@ OPTIONS (Quick Menu > Core Options)
   Smooth thin outlines                Smooths both sides of outlines one pixel
                                       wide, common on small characters. On by
                                       default
-  Upscaling                           FSR1 (default, smooth), nearest (blocky
+  Upscaling for higher resolutions    FSR1 (default, smooth), nearest (blocky
                                       pixels), or nearest with FSR1 only for
-                                      sprites the game shrinks. At 1x it only
-                                      matters for those shrunk sprites
+                                      sprites the game shrinks. Hidden at 1x,
+                                      where it only affects shrunk sprites
   Filter the UI                       Also filters scores, text and some life
                                       bars. Off by default
 

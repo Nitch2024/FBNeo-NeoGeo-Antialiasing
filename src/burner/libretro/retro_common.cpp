@@ -515,7 +515,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_outlines = 
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_fsr = {
 	"fbneo-neogeo-layer-fsr",
-	"Antialiasing: upscaling",
+	"Antialiasing: upscaling for higher resolutions",
 	NULL,
 	"How layers are resized. FSR1 is smooth, nearest repeats or drops pixels. At 1x this only matters for sprites the game shrinks",
 	NULL,
@@ -564,9 +564,9 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_sharpness =
 };
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_debug = {
 	"fbneo-neogeo-layer-debug",
-	"Antialiasing: show grouping",
+	"Antialiasing: Debug Mode",
 	NULL,
-	"Tint each layer with its own colour",
+	"Shows how sprites are grouped: tints each layer with its own colour",
 	NULL,
 	"neogeo",
 	{

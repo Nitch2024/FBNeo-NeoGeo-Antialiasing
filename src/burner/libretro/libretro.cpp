@@ -326,6 +326,26 @@ static void set_dipswitches_visibility(void)
 	}
 }
 
+static bool update_options_display();
+
+#ifdef NEO_LAYER_RENDERER
+// Upscaling is for higher resolutions, don't show it at 1x. Returns true if that changed
+static bool set_neo_layer_options_visibility()
+{
+	static bool bVisible = true;
+	struct retro_variable var = { "fbneo-neogeo-layer-scale", NULL };
+	if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value)
+		return false;
+
+	struct retro_core_option_display option_display = { "fbneo-neogeo-layer-fsr", strcmp(var.value, "1") != 0 };
+	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+
+	bool bChanged = option_display.visible != bVisible;
+	bVisible = option_display.visible;
+	return bChanged;
+}
+#endif
+
 // Update DIP switches value  depending of the choice the user made in core options
 static bool apply_dipswitches_from_variables()
 {
@@ -399,7 +419,7 @@ void retro_set_environment(retro_environment_t cb)
 	}
 
 	struct retro_core_options_update_display_callback update_display_cb;
-	update_display_cb.callback = apply_dipswitches_from_variables;
+	update_display_cb.callback = update_options_display;
 	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK, &update_display_cb);
 
 	// Subsystem (needs to be called now, or it won't work on command line)
@@ -1420,6 +1440,15 @@ int CreateAllDatfiles(char* dat_folder)
 	return nRet;
 }
 
+static bool update_options_display()
+{
+	bool bChanged = apply_dipswitches_from_variables();
+#ifdef NEO_LAYER_RENDERER
+	bChanged |= set_neo_layer_options_visibility();
+#endif
+	return bChanged;
+}
+
 void retro_init()
 {
 	struct retro_log_callback log;
@@ -1793,6 +1822,9 @@ void retro_run()
 #endif
 
 		check_variables();
+#ifdef NEO_LAYER_RENDERER
+		set_neo_layer_options_visibility();
+#endif
 
 #ifdef NEO_LAYER_RENDERER
 		if (NeoGLActive())
@@ -2620,6 +2652,9 @@ static bool retro_load_game_common()
 
 		// Apply core options
 		check_variables();
+#ifdef NEO_LAYER_RENDERER
+		set_neo_layer_options_visibility();
+#endif
 
 		if (nFrameskipType > 1)
 			bUpdateAudioLatency = true;
