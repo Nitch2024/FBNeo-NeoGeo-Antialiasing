@@ -29,11 +29,12 @@ void main() { gl_Position = vec4(kPos[gl_VertexID], 0.0, 1.0); }
 static const char NeoPsPalettize[] = R"GLSL(
 uniform usampler2D tSource;
 uniform sampler2D tPalette;
+uniform int uBorrow;
 flat in ivec4 vQuad;
 out vec4 oColor;
 void main() {
 	uint t = texelFetch(tSource, ivec2(gl_FragCoord.xy), 0).r;
-	if ((t & 15u) == 0u) { oColor = vec4(0.0); return; }
+	if ((t & 15u) == 0u || (uBorrow == 0 && (t & 0x4000u) != 0u)) { oColor = vec4(0.0); return; }
 	uint o = (t >> 12) & 3u;
 	float a = (o == 0u) ? 1.0 : (o == 1u) ? 192.0 / 255.0 : 128.0 / 255.0;
 	oColor = vec4(texelFetch(tPalette, ivec2(int(t & 4095u), vQuad.x), 0).rgb * a, a);
@@ -44,7 +45,8 @@ void main() {
 // the outline of a layer is an edge too, even when the layer is black
 static const char NeoPsFxaa[] = R"GLSL(
 uniform sampler2D tSource;
-uniform int uEnds, uThin;
+uniform usampler2D tIndex;
+uniform int uEnds, uThin, uBorrow;
 out vec4 oColor;
 
 const int kSteps = 12;
@@ -100,6 +102,7 @@ vec4 Across(ivec2 i, ivec2 side) {
 
 void main() {
 	ivec2 i = ivec2(gl_FragCoord.xy), m = textureSize(tSource, 0) - 1;
+	if (uBorrow != 0 && (texelFetch(tIndex, i, 0).r & 0x4000u) != 0u) { oColor = vec4(0.0); return; }
 	#define P(x, y) texelFetch(tSource, clamp(i + ivec2(x, y), ivec2(0), m), 0)
 	vec4 M = P(0, 0);
 	float lM = Luma(M), lN = Luma(P(0,-1)), lS = Luma(P(0,1)), lW = Luma(P(-1,0)), lE = Luma(P(1,0));
@@ -205,7 +208,7 @@ void main() {
 )GLSL";
 
 static const char NeoPsSmaaBlend[] = R"GLSL(
-uniform sampler2D tSource; uniform sampler2D tBlend; uniform int uEnds;
+uniform sampler2D tSource; uniform sampler2D tBlend; uniform usampler2D tIndex; uniform int uEnds, uBorrow;
 in vec2 vTex; in vec4 vOffset;
 out vec4 oColor;
 float EndLuma(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)) + c.a; }
@@ -235,6 +238,7 @@ vec4 EndColor(sampler2D t, ivec2 p, ivec2 side) {
 
 // SMAANeighborhoodBlendingPS, with the choice of the colour
 void main() {
+	if (uBorrow != 0 && (texelFetch(tIndex, ivec2(gl_FragCoord.xy), 0).r & 0x4000u) != 0u) { oColor = vec4(0.0); return; }
 	if (uEnds == 0) { oColor = SMAANeighborhoodBlendingPS(vTex, vOffset, tSource, tBlend); return; }
 	ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(tSource, 0) - 1;
 	vec4 M = texelFetch(tSource, p, 0), own = texelFetch(tBlend, p, 0);

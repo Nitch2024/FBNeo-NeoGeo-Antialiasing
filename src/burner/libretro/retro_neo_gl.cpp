@@ -85,7 +85,7 @@ struct Target { GLuint nTex, nFbo; int w, h; };
 
 struct Program {
 	GLuint nId;
-	GLint uSize, uMetrics, uRatio, uScale, uZoom, uSharp, uTint, uFlip, uEnds, uThin;
+	GLint uSize, uMetrics, uRatio, uScale, uZoom, uSharp, uTint, uFlip, uEnds, uThin, uBorrow;
 };
 
 struct Vertex {
@@ -165,8 +165,8 @@ static bool Build(Program& p, const char* pszName, const std::string& sVertex, c
 
 	gl.UseProgram(p.nId);
 	// texture units are fixed
-	static const char* const pszUnits[] = { "tSource", "tBlend", "tArea", "tSearch", "tPalette", "tZoom" };
-	for (int i = 0; i < 6; i++) {
+	static const char* const pszUnits[] = { "tSource", "tBlend", "tArea", "tSearch", "tPalette", "tZoom", "tIndex" };
+	for (int i = 0; i < 7; i++) {
 		GLint u = gl.GetUniformLocation(p.nId, pszUnits[i]);
 		if (u >= 0) gl.Uniform1i(u, i);
 	}
@@ -180,6 +180,7 @@ static bool Build(Program& p, const char* pszName, const std::string& sVertex, c
 	p.uFlip    = gl.GetUniformLocation(p.nId, "uFlip");
 	p.uEnds    = gl.GetUniformLocation(p.nId, "uEnds");
 	p.uThin    = gl.GetUniformLocation(p.nId, "uThin");
+	p.uBorrow  = gl.GetUniformLocation(p.nId, "uBorrow");
 	return true;
 }
 
@@ -422,8 +423,8 @@ static void PushQuad(float x0, float y0, float x1, float y1, float u0, float v0,
 	}
 }
 
-// FXAA or SMAA, returns the texture with the result
-static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target& tWeights, const Target& tSmooth)
+// FXAA or SMAA, returns the texture with the result. bBorrow: leave out the borrowed texels (tIndex)
+static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target& tWeights, const Target& tSmooth, bool bBorrow)
 {
 	if (NeoGLOpt.nAa == NEO_AA_OFF) return tColor.nTex;
 
@@ -432,6 +433,7 @@ static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target
 		Use(pFxaa, tSmooth);
 		gl.Uniform1i(pFxaa.uEnds, NeoGLOpt.bEnds);
 		gl.Uniform1i(pFxaa.uThin, NeoGLOpt.bThin);
+		gl.Uniform1i(pFxaa.uBorrow, bBorrow);
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
 		return tSmooth.nTex;
 	}
@@ -446,7 +448,10 @@ static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target
 		Use(*p[i], *t[i]);
 		gl.Uniform4f(p[i]->uMetrics, 1.0f / tColor.w, 1.0f / tColor.h, (float)tColor.w, (float)tColor.h);
 		if (i < 2) gl.Clear(GL_COLOR_BUFFER_BIT);	// these discard pixels
-		else gl.Uniform1i(p[i]->uEnds, NeoGLOpt.bEnds);
+		else {
+			gl.Uniform1i(p[i]->uEnds, NeoGLOpt.bEnds);
+			gl.Uniform1i(p[i]->uBorrow, bBorrow);
+		}
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
 	}
 	return tSmooth.nTex;
@@ -472,7 +477,8 @@ static GLuint FilterAtlas(const NeoLayerFrame& f)
 	for (size_t i = 0; i < f.Layers.size(); i++) {
 		const NeoLayer& l = f.Layers[i];
 		float q[4] = { (float)f.Slices[l.nSlice].nPalette, 0, 0, 0 };
-		PushQuad(l.u, l.v, l.u + l.w, l.v + l.h, 0, 0, 0, 0, q, 0, 0, 0);
+		const int g = NEO_LAYER_GUTTER / 2;		// there may be borrowed texels around
+		PushQuad(l.u - g, l.v - g, l.u + l.w + g, l.v + l.h + g, 0, 0, 0, 0, q, 0, 0, 0);
 	}
 	Upload();
 
@@ -482,10 +488,12 @@ static GLuint FilterAtlas(const NeoLayerFrame& f)
 	gl.ClearColor(0, 0, 0, 0);
 
 	Use(pPalettize, Color);
+	gl.Uniform1i(pPalettize.uBorrow, NeoGLOpt.nAa != NEO_AA_OFF);
 	gl.Clear(GL_COLOR_BUFFER_BIT);
 	gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)Vertices.size());
 
-	return Antialias(Color, Edges, Weights, Smooth);
+	Bind(6, nTexIndex);
+	return Antialias(Color, Edges, Weights, Smooth, true);
 }
 
 static void SetTint(const Program& p, int nLayer)
@@ -756,7 +764,7 @@ static void DrawUi(const UINT32* pPixels, int w, int h)
 	Use(pImage, UiColor);
 	gl.Uniform1i(pImage.uScale, 1);
 	gl.DrawArrays(GL_TRIANGLES, 0, 3);
-	GLuint nTex = Antialias(UiColor, UiEdges, UiWeights, UiSmooth);
+	GLuint nTex = Antialias(UiColor, UiEdges, UiWeights, UiSmooth, false);
 
 	Upload();
 	Bind(0, nTex);

@@ -25,6 +25,8 @@
 
 // atlas texel: bits 0-11 palette index (0 in the low nibble = transparent), bits 12-13 opacity
 #define NEO_LAYER_OPACITY_SHIFT	12
+// bit 14: belongs to another layer, the filters see it but it's not drawn
+#define NEO_LAYER_BORROWED		0x4000
 
 // A rectangle of the screen (native pixels) showing a rectangle of the atlas
 struct NeoLayerQuad {

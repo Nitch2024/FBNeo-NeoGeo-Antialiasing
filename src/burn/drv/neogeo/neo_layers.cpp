@@ -94,6 +94,11 @@ static bool StripsOverlap(const NeoStrip& a, const NeoStrip& b)
 	return a.x <= b.x + b.nXZoom && b.x <= a.x + a.nXZoom && ArcOverlap(a.y, StripLines(a), b.y, StripLines(b));
 }
 
+static inline bool StripsSame(const NeoStrip& a, const NeoStrip& b)
+{
+	return a.x == b.x && a.y == b.y && a.nSize == b.nSize && a.nXZoom == b.nXZoom && a.nYZoom == b.nYZoom;
+}
+
 // If b connects to a, returns where it goes relative to a in the unscaled layer
 static bool StripsConnect(const NeoStrip& a, const NeoStrip& b, INT32& du, INT32& dv)
 {
@@ -190,6 +195,48 @@ static bool LayersSeam(const BuildLayer& a, const BuildLayer& b, INT32& du, INT3
 	return true;
 }
 
+static inline INT32 TileNumber(const UINT16* pBank, INT32 nTile, INT32& nAttrib)
+{
+	nAttrib = pBank[(nTile << 1) + 1];
+	INT32 nNumber = (pBank[nTile << 1] + ((nAttrib & 0xf0) << 12)) & Source.nTileMask;
+
+	if (nAttrib & 8) return (nNumber & ~7) | Source.nFrame08;
+	if (nAttrib & 4) return (nNumber & ~3) | Source.nFrame04;
+	return nNumber;
+}
+
+// Has see-through tiles, these can't replace what's below them
+static bool StripBlends(const NeoStrip& s)
+{
+	const UINT16* pBank = (const UINT16*)(NeoGraphicsRAM + (s.nBank << 7));
+	for (INT32 i = 0, nAttrib; i < 32; i++) if (Source.pAttrib[TileNumber(pBank, i, nAttrib)] > 1) return true;
+	return false;
+}
+
+// Big pictures use several sprites in the same place to get more colours. They fit in each other with nothing below:
+// apart, both sides of the lines between them would get see-through, and show the background
+static bool LayersStack(const BuildLayer& a, const BuildLayer& b, INT32& du, INT32& dv)
+{
+	bool bFound = false;
+
+	for (size_t j = 0; j < b.Strips.size(); j++) {
+		const LayerStrip& q = b.Strips[j];
+		for (size_t i = 0; i < a.Strips.size(); i++) {
+			const LayerStrip& p = a.Strips[i];
+			if (!StripsOverlap(p.s, q.s)) continue;
+			if (!StripsSame(p.s, q.s)) return false;
+			if (bFound && (du != p.u - q.u || dv != p.v - q.v)) return false;
+			du = p.u - q.u;
+			dv = p.v - q.v;
+			bFound = true;
+		}
+	}
+	if (!bFound) return false;
+
+	for (size_t j = 0; j < b.Strips.size(); j++) if (StripBlends(b.Strips[j].s)) return false;
+	return true;
+}
+
 // With mixed zoom factors, strips apart on screen could end in the same place of the layer
 static bool LayersCollide(const BuildLayer& a, const BuildLayer& b, INT32 du, INT32 dv)
 {
@@ -199,7 +246,7 @@ static bool LayersCollide(const BuildLayer& a, const BuildLayer& b, INT32 du, IN
 		const LayerStrip& p = a.Strips[i];
 		for (size_t j = 0; j < b.Strips.size(); j++) {
 			const LayerStrip& q = b.Strips[j];
-			if (abs(p.u - q.u - du) >= 16) continue;
+			if (abs(p.u - q.u - du) >= 16 || StripsSame(p.s, q.s)) continue;
 			if (p.s.nYZoom != 0xff ? (abs(p.v - q.v - dv) < 0x200) : ArcOverlap(p.s.y, StripLines(p.s), q.s.y, StripLines(q.s))) {
 				// one above the other is fine
 				if (p.s.nYZoom != 0xff && p.s.nSize <= 0x10 && q.s.nSize <= 0x10 && abs(p.v - q.v - dv) >= 0x100) continue;
@@ -222,8 +269,10 @@ static void MergeDown(INT32 i)
 		if (bSeam) {
 			if (LayersCollide(a, b, du, dv)) return;
 		} else {
-			if (LayersOverlap(a, b)) return;
-			if (!LayersConnect(a, b, du, dv) || LayersCollide(a, b, du, dv)) continue;
+			if (LayersOverlap(a, b)) {
+				if (!LayersStack(a, b, du, dv) || LayersCollide(a, b, du, dv)) return;
+			}
+			else if (!LayersConnect(a, b, du, dv) || LayersCollide(a, b, du, dv)) continue;
 		}
 
 		for (size_t k = 0; k < b.Strips.size(); k++) {
@@ -357,14 +406,7 @@ static void DrawStrip(const NeoStrip& s, INT32 nHalf, INT32 n0, INT32 n1, UINT16
 	for (INT32 n = n0; n < n1; ) {
 		INT32 nTile = nHalf + (n >> 4);
 		INT32 nNext = std::min((n | 15) + 1, n1);
-		INT32 nAttrib = pBank[(nTile << 1) + 1];
-		INT32 nNumber = (pBank[nTile << 1] + ((nAttrib & 0xf0) << 12)) & Source.nTileMask;
-
-		if (nAttrib & 8) {
-			nNumber = (nNumber & ~7) | Source.nFrame08;
-		} else if (nAttrib & 4) {
-			nNumber = (nNumber & ~3) | Source.nFrame04;
-		}
+		INT32 nAttrib, nNumber = TileNumber(pBank, nTile, nAttrib);
 
 		UINT8 nTransparent = Source.pAttrib[nNumber];
 		if (nTransparent != 1) {
@@ -435,8 +477,171 @@ static bool RowEmpty(const UINT16* p, INT32 n)
 	return true;
 }
 
-static bool EmitLayer(BuildLayer& b)
+// The tiles of the full size layers, by place on the screen
+struct PlacedTile {
+	INT32 x, y;					// y: relative to the window
+	INT32 nLayer;
+	const NeoStrip* pStrip;
+	INT32 nTile;
+};
+
+static const INT32 GRID_W = 64, GRID_H = 40;
+static std::vector<PlacedTile> Grid[GRID_W * GRID_H];
+static bool bGridUsed = false;
+
+static inline INT32 GridX(INT32 x) { return (x + 256) >> 4; }
+static inline INT32 GridY(INT32 y) { return (y + 32) >> 4; }
+
+static void PlaceTiles()
 {
+	if (bGridUsed) for (INT32 i = 0; i < GRID_W * GRID_H; i++) Grid[i].clear();
+	bGridUsed = false;
+
+	for (INT32 n = 0; n < nBuildCount; n++) {
+		for (size_t i = 0; i < Build[n].Strips.size(); i++) {
+			const NeoStrip& s = Build[n].Strips[i].s;
+			if (s.nXZoom != 0x0f || s.nYZoom != 0xff) continue;
+
+			const UINT16* pBank = (const UINT16*)(NeoGraphicsRAM + (s.nBank << 7));
+			const INT32 nTiles = std::min(StripLines(s) >> 4, 0x20);
+			for (INT32 t = 0; t < nTiles; t++) {
+				PlacedTile p = { s.x, (s.y + (t << 4) - nWindowStart) & 0x1ff, n, &s, t };
+				if (p.y > 0x1f0) p.y -= 0x200;
+				if (p.y >= nWindowEnd - nWindowStart) continue;
+
+				INT32 nAttrib;
+				if (Source.pAttrib[TileNumber(pBank, t, nAttrib)] == 1) continue;	// empty
+
+				INT32 gx = GridX(p.x), gy = GridY(p.y);
+				if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) continue;
+				Grid[gy * GRID_W + gx].push_back(p);
+				bGridUsed = true;
+			}
+		}
+	}
+}
+
+static inline void TileLine(const PlacedTile& t, INT32 nLine, UINT16* pLine)
+{
+	memset(pLine, 0, 16 * sizeof(UINT16));
+	nLine += (t.nTile & 15) << 4;
+	DrawStrip(*t.pStrip, t.nTile & 0x10, nLine, nLine + 1, pLine);
+}
+
+// One picture may still end up in several layers, when something is drawn in between. The cut isn't an outline, it would
+// show if it was antialiased: let the filters see what's on the other side. Only where both tiles are filled up to the cut
+static void BorrowTexels(INT32 nLayer, const NeoLayer& l, INT32 u0, INT32 v0)
+{
+	static const INT32 REACH = NEO_LAYER_GUTTER / 2;	// the other half belongs to the next layer
+
+	const BuildLayer& a = Build[nLayer];
+	const INT32 nLeft = a.Strips[0].u - a.Strips[0].s.x;
+	for (size_t i = 0; i < a.Strips.size(); i++) {
+		if (a.Strips[i].s.nXZoom != 0x0f || a.Strips[i].u - a.Strips[i].s.x != nLeft) return;
+	}
+
+	const INT32 gx0 = std::max(GridX(a.x0), 0), gx1 = std::min(GridX(a.x1), GRID_W - 1);
+	for (INT32 gy = 0; gy < GRID_H; gy++) for (INT32 gx = gx0; gx <= gx1; gx++) {
+		const std::vector<PlacedTile>& Cell = Grid[gy * GRID_W + gx];
+		for (size_t c = 0; c < Cell.size(); c++) {
+			const PlacedTile& t = Cell[c];
+			if (t.nLayer != nLayer) continue;
+
+			// the tiles around, from the back to the front
+			const PlacedTile* Own[64];
+			const PlacedTile* Other[64];
+			INT32 nOwn = 0, nOther = 0;
+			for (INT32 y = std::max(gy - 2, 0); y <= std::min(gy + 2, GRID_H - 1); y++) {
+				for (INT32 x = std::max(gx - 2, 0); x <= std::min(gx + 2, GRID_W - 1); x++) {
+					const std::vector<PlacedTile>& Near = Grid[y * GRID_W + x];
+					for (size_t k = 0; k < Near.size(); k++) {
+						const PlacedTile& q = Near[k];
+						const INT32 dx = abs(q.x - t.x), dy = abs(q.y - t.y);
+						if (q.nLayer == nLayer) {
+							if (dx < 32 && dy < 32 && nOwn < 64) Own[nOwn++] = &q;
+						} else if (((dx == 16 && dy < 16) || (dy == 16 && dx < 16)) && nOther < 64) {
+							INT32 n = nOther++;
+							for (; n > 0 && Other[n - 1]->nLayer > q.nLayer; n--) Other[n] = Other[n - 1];
+							Other[n] = &q;
+						}
+					}
+				}
+			}
+
+			for (INT32 n = 0; n < nOther; n++) {
+				const PlacedTile& q = *Other[n];
+				const bool bSide = (abs(q.x - t.x) == 16);
+				UINT16 From[16], Edge[16];
+
+				if (!bSide) TileLine(t, q.y > t.y ? 15 : 0, Edge);
+				if (!bSide) TileLine(q, q.y > t.y ? 0 : 15, From);
+				UINT16 Border[16];
+				if (!bSide) for (INT32 x = 0; x < 16; x++) {
+					INT32 tx = q.x + x - t.x;
+					Border[x] = (tx >= 0 && tx < 16 && (Edge[tx] & 15)) ? From[x] & 15 : 0;
+				}
+
+				for (INT32 k = 0; k < (bSide ? 16 : REACH); k++) {
+					const INT32 nLine = bSide ? k : (q.y > t.y ? k : 15 - k);
+					const INT32 y = q.y + nLine;
+					if (y < v0 - REACH || y >= v0 + l.h + REACH) continue;
+					if (bSide && (y < t.y || y >= t.y + 16)) continue;
+
+					TileLine(q, nLine, From);
+					if (bSide) {
+						TileLine(t, y - t.y, Edge);
+						if (!(Edge[q.x > t.x ? 15 : 0] & 15) || !(From[q.x > t.x ? 0 : 15] & 15)) continue;
+					}
+
+					UINT16* pDest = &NeoLayersFrame.Atlas[(size_t)(l.v + y - v0) * NEO_LAYER_ATLAS_WIDTH + l.u + nLeft - u0];
+					for (INT32 i = 0; i < (bSide ? REACH : 16); i++) {
+						const INT32 tx = bSide ? (q.x > t.x ? i : 15 - i) : i;
+						if (!(From[tx] & 15) || (!bSide && !Border[tx])) continue;
+
+						const INT32 x = q.x + tx;
+						bool bFree = true;
+						for (INT32 o = 0; o < nOwn && bFree; o++) {
+							bFree = x < Own[o]->x || x >= Own[o]->x + 16 || y < Own[o]->y || y >= Own[o]->y + 16;
+						}
+						if (bFree) pDest[x] = From[tx] | NEO_LAYER_BORROWED;
+					}
+				}
+			}
+
+			// Games draw nothing past the sides of the screen, that isn't an outline either: repeat the last pixel
+			for (INT32 nSide = 0; nSide < 2; nSide++) {
+				if (nSide ? (t.x + 16 != nNeoScreenWidth) : (t.x != 0)) continue;
+
+				for (INT32 k = 0; k < 16; k++) {
+					const INT32 y = t.y + k;
+					if (y < v0 || y >= v0 + l.h) continue;
+
+					bool bFree = true;
+					const INT32 nBeyond = nSide ? t.x + 16 : t.x - 1;
+					for (INT32 o = 0; o < nOwn && bFree; o++) {
+						bFree = nBeyond < Own[o]->x || nBeyond >= Own[o]->x + 16 || y < Own[o]->y || y >= Own[o]->y + 16;
+					}
+					if (!bFree) continue;
+
+					UINT16 Line[16];
+					TileLine(t, k, Line);
+					const UINT16 nLast = Line[nSide ? 15 : 0];
+					if (!(nLast & 15)) continue;
+
+					UINT16* pDest = &NeoLayersFrame.Atlas[(size_t)(l.v + y - v0) * NEO_LAYER_ATLAS_WIDTH + l.u + nLeft - u0];
+					for (INT32 i = 0; i < REACH; i++) {
+						UINT16& d = pDest[nSide ? nBeyond + i : nBeyond - i];
+						if (!(d & 15)) d = nLast | NEO_LAYER_BORROWED;
+					}
+				}
+			}
+		}
+	}
+}
+
+static bool EmitLayer(INT32 nLayer)
+{
+	BuildLayer& b = Build[nLayer];
 	static std::vector<Row> Rows;	// kept to reuse the memory
 	INT32 nRows = 0;
 
@@ -518,6 +723,8 @@ static bool EmitLayer(BuildLayer& b)
 		}
 	}
 
+	if (bFullHeight) BorrowTexels(nLayer, l, u0, v0);
+
 	l.nFirstQuad = (INT32)f.Quads.size();
 	pSortStrips = &Strips;
 	for (INT32 i = 0; i < nRows; i++) {
@@ -531,6 +738,7 @@ static bool EmitLayer(BuildLayer& b)
 			INT32 x1 = p.s.x + nWidth;
 			for (m++; m < r.Members.size(); m++) {
 				const LayerStrip& n = Strips[r.Members[m]];
+				if (n.s.x == Strips[r.Members[m - 1]].s.x) continue;	// stacked, already there
 				if (n.s.nXZoom != p.s.nXZoom || (n.s.x - p.s.x) * 16 != (n.u - p.u) * nWidth) break;
 				x1 = n.s.x + nWidth;
 			}
@@ -593,8 +801,9 @@ void NeoLayersEndSlice()
 	s.nLayers = 0;
 	f.Slices.push_back(s);
 
+	PlaceTiles();
 	for (INT32 i = 0; i < nBuildCount; i++) {
-		if (!EmitLayer(Build[i])) {
+		if (!EmitLayer(i)) {
 			f.bValid = false;
 			return;
 		}
