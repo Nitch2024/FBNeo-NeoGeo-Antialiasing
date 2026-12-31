@@ -436,7 +436,7 @@ static struct retro_core_option_v2_definition var_fbneo_recompiler_framework = {
 #ifdef NEO_LAYER_RENDERER
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layers = {
 	"fbneo-neogeo-layers",
-	"Antialiasing: GPU renderer (restart)",
+	"Antialiasing: Antialiasing Support (restart)",
 	NULL,
 	"Turns all the Antialiasing options on or off. Disabled, the game is drawn by the original FinalBurn Neo renderer, unfiltered at 1x. Takes effect when the game is loaded again. Requires OpenGL 3.3",
 	NULL,

@@ -40,7 +40,7 @@ INSTALL
   with: change it with "Set Core Association".
 
 OPTIONS (Quick Menu > Core Options)
-  GPU renderer (restart)              Turns all of this on or off. Off, you get
+  Antialiasing Support (restart)      Turns all of this on or off. Off, you get
                                       the original picture, unfiltered at 1x.
                                       Reload the game to apply it
   Output scale                        1x (default) to 8x
