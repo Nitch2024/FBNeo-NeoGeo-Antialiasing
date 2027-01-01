@@ -36,8 +36,6 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 4. Interpolates frames with FlowScale (Metal Slug games, optional)
 5. Adds the UI on top
 
-**[See the comparison](https://nitch2024.github.io/FBNeo-NeoGeo-NextGen/)**: 109 games, original and FXAA, full screen at 1x.
-
 ## Install
 
 It installs next to the regular FinalBurn Neo core. No ROMs or BIOS files are included.
