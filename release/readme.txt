@@ -1,4 +1,4 @@
-FinalBurn Neo (Neo Geo Antialiasing) - RetroArch core for Neo Geo games
+FinalBurn Neo (Neo Geo Next-Gen) - RetroArch core for Neo Geo games
 =======================================================================
 
 The Neo Geo has no background layers, everything is made of sprites. This core
@@ -33,7 +33,7 @@ INSTALL
   2. Drag the "cores" and "info" folders from the zip into your RetroArch
      folder, the one with retroarch.exe
   3. In RetroArch, set Settings > Drivers > Video to "glcore", and restart it
-  4. Load Core > Arcade (FinalBurn Neo) (Neo Geo Antialiasing), then load a game
+  4. Load Core > Arcade (FinalBurn Neo) (Neo Geo Next-Gen), then load a game
 
   If the core isn't offered for a game, check that the .info file is there and
   restart RetroArch. A game added to a playlist keeps the core it was added

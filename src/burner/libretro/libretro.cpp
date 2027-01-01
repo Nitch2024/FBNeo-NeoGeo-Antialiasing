@@ -50,7 +50,7 @@
 #ifdef SUBSET
 #undef APP_TITLE
 #ifdef NEO_LAYER_RENDERER
-#define APP_TITLE "FinalBurn Neo (Neo Geo Antialiasing)"
+#define APP_TITLE "FinalBurn Neo (Neo Geo Next-Gen)"
 #else
 #define APP_TITLE "FinalBurn Neo (" SUBSET " subset)"
 #endif

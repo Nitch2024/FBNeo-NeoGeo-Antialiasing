@@ -6,7 +6,7 @@
 - **Improved scaling:** sprites shrunk by the game keep their details, and FSR1 takes them up to 8x
 - **Frame generation:** Metal Slug games, made to run at 30FPS, display a smoother 60FPS (experimental)
 
-**[Download the latest version](https://github.com/Nitch2024/FBNeo-NeoGeo-NextGen/releases/latest)** for RetroArch on Windows 64-bit. It's called "FinalBurn Neo (Neo Geo Antialiasing)" in RetroArch.
+**[Download the latest version](https://github.com/Nitch2024/FBNeo-NeoGeo-NextGen/releases/latest)** for RetroArch on Windows 64-bit. It's called "FinalBurn Neo (Neo Geo Next-Gen)" in RetroArch.
 
 Based on [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) and its [libretro port](https://github.com/libretro/FBNeo).
 
