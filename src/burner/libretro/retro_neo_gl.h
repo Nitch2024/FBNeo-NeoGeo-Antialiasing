@@ -23,6 +23,7 @@ struct NeoGLOptions {
 	int nUi;				// filters for the fix layer
 	float fSharpness;		// RCAS attenuation in stops, 0 = sharpest, < 0 = no RCAS
 	bool bShowLayers;		// debug: tint each layer
+	bool bFrameGen;			// games running at half the frame rate: replace the repeated pictures
 };
 
 extern NeoGLOptions NeoGLOpt;

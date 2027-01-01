@@ -60,6 +60,11 @@ OPTIONS (Quick Menu > Core Options > Antialiasing Settings)
   Sharpening                          Sharpens shrunk sprites at all scales,
                                       layers at scales higher than 1x
   Debug Mode                          Tints each layer with its own color
+  Experimental 60FPS for Metal Slug   Metal Slug games run at 30FPS. This uses
+  Games                               FlowScale to interpolate between frames
+                                      and display a smoother 60FPS. It also runs
+                                      the emulated CPU at 200% and adds one frame
+                                      of lag. Off by default
 
   Per game: Core Options > Manage Core Options > Save Game Options.
   If a game runs slowly, lower the output scale.

@@ -1291,6 +1291,19 @@ static void NeoMapActiveCartridge()
 // -----------------------------------------------------------------------------
 // Savestate support
 
+// The BIOS keeps what the game is doing at 0x10FDAF: 0 = starting, the NEO-GEO animation plays here, 1 = title or demo, 2 = game
+bool NeoGameStarted()
+{
+	if (!Neo68KRAM) return false;
+
+#ifdef LSB_FIRST
+	const UINT8 nMode = Neo68KRAM[0xFDAF ^ 1];
+#else
+	const UINT8 nMode = Neo68KRAM[0xFDAF];
+#endif
+	return nMode == 1 || nMode == 2;
+}
+
 INT32 NeoScan(INT32 nAction, INT32* pnMin)
 {
 	INT32 nOldBIOS = nBIOS;

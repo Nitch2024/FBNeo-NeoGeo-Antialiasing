@@ -61,6 +61,8 @@ struct NeoLayerFrame {
 	std::vector<UINT32> Palettes;	// 4096 colours each
 	std::vector<UINT16> Atlas;		// NEO_LAYER_ATLAS_WIDTH * nAtlasHeight
 	INT32 nAtlasHeight;
+	UINT32 nSerial;				// changes with anything but the text
+	UINT64 nMoves;				// hash of the places of the sprites. Their tiles can animate on every frame, even when the game is slower
 	bool bText;
 	std::vector<UINT32> Text;		// fix layer, transparent where the top byte isn't 0
 };
@@ -73,6 +75,20 @@ struct NeoStrip {
 	bool bChained;				// attached to the previous strip
 };
 
+static inline UINT64 NeoHash(UINT64 h, const void* pData, size_t nBytes)
+{
+	const UINT8* p = (const UINT8*)pData;
+	UINT64 k[4] = { h, h ^ 0x9e3779b97f4a7c15ULL, h + 0x632be59bd9b4e019ULL, ~h };
+	for (; nBytes >= 32; nBytes -= 32, p += 32) {
+		UINT64 d[4];
+		memcpy(d, p, 32);
+		for (INT32 i = 0; i < 4; i++) { k[i] = (k[i] ^ d[i]) * 0x9fb21c651e98df25ULL; k[i] ^= k[i] >> 32; }
+	}
+	for (; nBytes; nBytes--, p++) k[0] = (k[0] ^ *p) * 0x100000001b3ULL;
+	for (INT32 i = 1; i < 4; i++) { k[0] = (k[0] ^ k[i]) * 0x9fb21c651e98df25ULL; k[0] ^= k[0] >> 29; }
+	return k[0];
+}
+
 struct NeoSpriteSource {
 	const UINT8* pROM;
 	const UINT8* pAttrib;
@@ -81,13 +97,18 @@ struct NeoSpriteSource {
 };
 
 extern bool bNeoLayersEnabled;
+extern INT32 nNeoLayersFallback;	// frames left to draw with the regular renderer too, because the layers don't work
 extern NeoLayerFrame NeoLayersFrame;
 
 void NeoLayersBeginFrame(UINT32 nBackground);
 void NeoLayersBeginSlice(const NeoSpriteSource* pSource);
 void NeoLayersAddStrip(const NeoStrip* pStrip);
 void NeoLayersEndSlice();
+void NeoLayersEndFrame();		// before using NeoLayersFrame
+void NeoLayersForget();			// the tiles changed
 void NeoLayersRenderText();
 void NeoLayersExit();
+
+bool NeoGameStarted();			// false while the BIOS starts and plays its animation
 
 #endif

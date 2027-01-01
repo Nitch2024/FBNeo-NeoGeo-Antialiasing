@@ -6,6 +6,7 @@
 // Neo Geo sprite layers, see neo_layers.h
 
 bool bNeoLayersEnabled = false;
+INT32 nNeoLayersFallback = 0;
 NeoLayerFrame NeoLayersFrame;
 
 // lines kept around a slice, and columns kept around the screen, so filters have valid neighbours
@@ -48,12 +49,69 @@ static bool bNewChain;			// a strip of the current chain was culled
 
 static INT32 nShelfU, nShelfV, nShelfH;
 
+// What a slice was made from, and how full the frame was before it. A frame starting with the same slices as the last one
+// (games often show each picture twice) keeps them
+struct SliceState {
+	UINT64 nHash, nMoves;
+	size_t nLayers, nQuads, nPalettes;
+	INT32 nShelfU, nShelfV, nShelfH, nAtlasHeight;
+};
+
+static std::vector<SliceState> States;
+static INT32 nSliceCount;
+static bool bSame;				// all the slices so far are
+static bool bForget = true;
+
+static UINT64 nStripsHash;		// of the slice
+static UINT64 nMovesHash;		// only the places
+
+// Drop slice n and the ones after
+static void Truncate(size_t n)
+{
+	NeoLayerFrame& f = NeoLayersFrame;
+	if (n >= States.size()) return;
+
+	const SliceState& s = States[n];
+	const INT32 nHalf = NEO_LAYER_GUTTER / 2;
+	const INT32 nFull = n ? s.nShelfV + s.nShelfH + nHalf : 0;
+	if (n) {
+		// the current shelf keeps its left part
+		for (INT32 y = s.nShelfV - nHalf; y < std::min(nFull, f.nAtlasHeight); y++) {
+			const INT32 x = s.nShelfU - nHalf;
+			if (x < NEO_LAYER_ATLAS_WIDTH) memset(&f.Atlas[(size_t)y * NEO_LAYER_ATLAS_WIDTH + x], 0, (NEO_LAYER_ATLAS_WIDTH - x) * sizeof(UINT16));
+		}
+		if (nFull < s.nAtlasHeight) memset(&f.Atlas[(size_t)nFull * NEO_LAYER_ATLAS_WIDTH], 0, (size_t)(s.nAtlasHeight - nFull) * NEO_LAYER_ATLAS_WIDTH * sizeof(UINT16));
+	}
+	f.Slices.resize(n);
+	f.Layers.resize(s.nLayers);
+	f.Quads.resize(s.nQuads);
+	f.Palettes.resize(s.nPalettes);
+	f.nAtlasHeight = s.nAtlasHeight;
+	nShelfU = s.nShelfU;
+	nShelfV = s.nShelfV;
+	nShelfH = s.nShelfH;
+	States.resize(n);
+}
+
+void NeoLayersForget() { bForget = true; }
+
 void NeoLayersBeginFrame(UINT32 nBackground)
 {
 	if (!bNeoLayersEnabled) return;
 
 	NeoLayerFrame& f = NeoLayersFrame;
+	const bool bWasValid = f.bValid;
 	f.bValid = (nBurnBpp == 4);
+	if (!f.bValid) nNeoLayersFallback = 60;
+	else if (nNeoLayersFallback > 0) nNeoLayersFallback--;
+
+	f.bText = false;
+	nSliceCount = 0;
+	bSame = bWasValid && f.bValid && !bForget && f.nWidth == nNeoScreenWidth && f.nBackground == nBackground;
+	bForget = false;
+	if (bSame) return;
+
+	f.nSerial++;
 	f.nWidth = nNeoScreenWidth;
 	f.nHeight = 224;
 	f.nBackground = nBackground;
@@ -62,10 +120,23 @@ void NeoLayersBeginFrame(UINT32 nBackground)
 	f.Quads.clear();
 	f.Palettes.clear();
 	f.nAtlasHeight = 0;
-	f.bText = false;
-
+	States.clear();
 	nShelfU = nShelfV = NEO_LAYER_GUTTER;
 	nShelfH = 0;
+}
+
+void NeoLayersEndFrame()
+{
+	NeoLayerFrame& f = NeoLayersFrame;
+
+	if (!bNeoLayersEnabled || !f.bValid) return;
+
+	if (nSliceCount < (INT32)States.size()) {
+		Truncate(nSliceCount);
+		f.nSerial++;
+	}
+	f.nMoves = 0;
+	for (size_t i = 0; i < States.size(); i++) f.nMoves = NeoHash(f.nMoves, &States[i].nMoves, sizeof(UINT64));
 }
 
 void NeoLayersBeginSlice(const NeoSpriteSource* pSource)
@@ -73,6 +144,7 @@ void NeoLayersBeginSlice(const NeoSpriteSource* pSource)
 	Source = *pSource;
 	nBuildCount = 0;
 	bNewChain = true;
+	nStripsHash = nMovesHash = 0;
 	// games changing something every few lines make a lot of thin slices, all these margins would add up
 	const INT32 nMargin = (nSliceEnd - nSliceStart < MARGIN * 2) ? THIN_MARGIN : MARGIN;
 	nWindowStart = nSliceStart - nMargin;
@@ -136,6 +208,7 @@ static bool LayersOverlap(const BuildLayer& a, const BuildLayer& b)
 	if (a.x0 >= b.x1 || b.x0 >= a.x1) return false;
 
 	for (size_t i = 0; i < a.Strips.size(); i++) {
+		if (a.Strips[i].s.x >= b.x1 || a.Strips[i].s.x + a.Strips[i].s.nXZoom < b.x0) continue;
 		for (size_t j = 0; j < b.Strips.size(); j++) {
 			if (StripsOverlap(a.Strips[i].s, b.Strips[j].s)) return true;
 		}
@@ -151,6 +224,7 @@ static bool LayersConnect(const BuildLayer& a, const BuildLayer& b, INT32& du, I
 	if (a.x0 > b.x1 || b.x0 > a.x1) return false;
 
 	for (size_t i = 0; i < a.Strips.size(); i++) {
+		if (a.Strips[i].s.x > b.x1 || a.Strips[i].s.x + a.Strips[i].s.nXZoom + 1 < b.x0) continue;
 		for (size_t j = 0; j < b.Strips.size(); j++) {
 			if (StripsConnect(a.Strips[i].s, b.Strips[j].s, du, dv)) {
 				du += a.Strips[i].u - b.Strips[j].u;
@@ -302,6 +376,17 @@ void NeoLayersAddStrip(const NeoStrip* pStrip)
 		!ArcOverlap(s.y, StripLines(s), nWindowStart & 0x1ff, nWindowEnd - nWindowStart)) {
 		bNewChain = true;
 		return;
+	}
+
+	// everything the picture of this strip is made from
+	{
+		const UINT16* pBank = (const UINT16*)(NeoGraphicsRAM + (s.nBank << 7));
+		UINT16 nAttribs = 0;
+		for (INT32 i = 0; i < 32; i++) nAttribs |= pBank[(i << 1) + 1];
+		const INT32 k[8] = { s.x, s.y, s.nXZoom, s.nYZoom, s.nSize, bNewChain,
+			(nAttribs & 8) ? Source.nFrame08 : -1, (nAttribs & 4) ? Source.nFrame04 : -1 };
+		nStripsHash = NeoHash(NeoHash(nStripsHash, k, sizeof(k)), pBank, 128);
+		nMovesHash = NeoHash(nMovesHash, k, 5 * sizeof(k[0]));
 	}
 
 	// a chain is only split where the zoom really changes
@@ -521,6 +606,14 @@ static void PlaceTiles()
 	}
 }
 
+static inline bool HasTile(INT32 nLayer, INT32 gx, INT32 gy, INT32 x, INT32 y)
+{
+	if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) return false;
+	const std::vector<PlacedTile>& Cell = Grid[gy * GRID_W + gx];
+	for (size_t k = 0; k < Cell.size(); k++) if (Cell[k].nLayer == nLayer && Cell[k].x == x && Cell[k].y == y) return true;
+	return false;
+}
+
 static inline void TileLine(const PlacedTile& t, INT32 nLine, UINT16* pLine)
 {
 	memset(pLine, 0, 16 * sizeof(UINT16));
@@ -547,6 +640,25 @@ static void BorrowTexels(INT32 nLayer, const NeoLayer& l, INT32 u0, INT32 v0)
 			const PlacedTile& t = Cell[c];
 			if (t.nLayer != nLayer) continue;
 
+			// Sides where the layer goes on have nothing to borrow, that's most of them
+			const bool bLeft = !HasTile(nLayer, gx - 1, gy, t.x - 16, t.y), bRight = !HasTile(nLayer, gx + 1, gy, t.x + 16, t.y);
+			const bool bUp = !HasTile(nLayer, gx, gy - 1, t.x, t.y - 16), bDown = !HasTile(nLayer, gx, gy + 1, t.x, t.y + 16);
+			if (!bLeft && !bRight && !bUp && !bDown) continue;
+
+			bool bAny = (bLeft && t.x == 0) || (bRight && t.x + 16 == nNeoScreenWidth);
+			for (INT32 y = std::max(gy - 1, 0); y <= std::min(gy + 1, GRID_H - 1) && !bAny; y++) {
+				for (INT32 x = std::max(gx - 1, 0); x <= std::min(gx + 1, GRID_W - 1) && !bAny; x++) {
+					const std::vector<PlacedTile>& Near = Grid[y * GRID_W + x];
+					for (size_t k = 0; k < Near.size() && !bAny; k++) {
+						const PlacedTile& q = Near[k];
+						const INT32 dx = q.x - t.x, dy = q.y - t.y;
+						bAny = q.nLayer != nLayer && (((dx == -16 && bLeft) || (dx == 16 && bRight)) ? abs(dy) < 16
+							: ((dy == -16 && bUp) || (dy == 16 && bDown)) && abs(dx) < 16);
+					}
+				}
+			}
+			if (!bAny) continue;
+
 			// the tiles around, from the back to the front
 			const PlacedTile* Own[64];
 			const PlacedTile* Other[64];
@@ -559,7 +671,7 @@ static void BorrowTexels(INT32 nLayer, const NeoLayer& l, INT32 u0, INT32 v0)
 						const INT32 dx = abs(q.x - t.x), dy = abs(q.y - t.y);
 						if (q.nLayer == nLayer) {
 							if (dx < 32 && dy < 32 && nOwn < 64) Own[nOwn++] = &q;
-						} else if (((dx == 16 && dy < 16) || (dy == 16 && dx < 16)) && nOther < 64) {
+						} else if (((dx == 16 && dy < 16 && (q.x < t.x ? bLeft : bRight)) || (dy == 16 && dx < 16 && (q.y < t.y ? bUp : bDown))) && nOther < 64) {
 							INT32 n = nOther++;
 							for (; n > 0 && Other[n - 1]->nLayer > q.nLayer; n--) Other[n] = Other[n - 1];
 							Other[n] = &q;
@@ -610,7 +722,7 @@ static void BorrowTexels(INT32 nLayer, const NeoLayer& l, INT32 u0, INT32 v0)
 
 			// Games draw nothing past the sides of the screen, that isn't an outline either: repeat the last pixel
 			for (INT32 nSide = 0; nSide < 2; nSide++) {
-				if (nSide ? (t.x + 16 != nNeoScreenWidth) : (t.x != 0)) continue;
+				if (nSide ? (!bRight || t.x + 16 != nNeoScreenWidth) : (!bLeft || t.x != 0)) continue;
 
 				for (INT32 k = 0; k < 16; k++) {
 					const INT32 y = t.y + k;
@@ -780,6 +892,30 @@ void NeoLayersEndSlice()
 
 	if (!f.bValid) return;
 
+	SliceState t;
+	const UINT64 k[6] = { nStripsHash, (UINT64)nSliceStart, (UINT64)nSliceEnd, (UINT64)(size_t)Source.pROM, (UINT64)(size_t)Source.pAttrib, Source.nTileMask };
+	t.nMoves = nMovesHash;
+	t.nHash = NeoHash(NeoHash(1, k, sizeof(k)), NeoPalette, 4096 * sizeof(UINT32));
+
+	if (bSame) {
+		if (nSliceCount < (INT32)States.size() && States[nSliceCount].nHash == t.nHash) {
+			nSliceCount++;
+			return;
+		}
+		Truncate(nSliceCount);
+		f.nSerial++;
+		bSame = false;
+	}
+	t.nLayers = f.Layers.size();
+	t.nQuads = f.Quads.size();
+	t.nPalettes = f.Palettes.size();
+	t.nShelfU = nShelfU;
+	t.nShelfV = nShelfV;
+	t.nShelfH = nShelfH;
+	t.nAtlasHeight = f.nAtlasHeight;
+	States.push_back(t);
+	nSliceCount++;
+
 	// Attach the chains to each other, from the back to the front
 	for (INT32 i = 1; i < nBuildCount; ) {
 		INT32 nOld = nBuildCount;
@@ -805,6 +941,7 @@ void NeoLayersEndSlice()
 	for (INT32 i = 0; i < nBuildCount; i++) {
 		if (!EmitLayer(i)) {
 			f.bValid = false;
+			nNeoLayersFallback = 60;
 			return;
 		}
 	}
@@ -829,6 +966,9 @@ void NeoLayersRenderText()
 void NeoLayersExit()
 {
 	NeoLayersFrame = NeoLayerFrame();
+	States.clear();
+	bForget = true;
+	nNeoLayersFallback = 0;
 	std::vector<BuildLayer>().swap(Build);
 	nBuildCount = 0;
 }

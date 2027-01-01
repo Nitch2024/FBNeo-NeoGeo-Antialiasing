@@ -7,6 +7,7 @@
 #include "retro_neo_gl.h"
 #include "neo_gl/smaa_data.h"
 #include "neo_gl/shaders.h"
+#include "neo_gl/framegen.h"
 
 #ifdef _WIN32
  #define WIN32_LEAN_AND_MEAN
@@ -70,6 +71,7 @@ NeoGLOptions NeoGLOpt = { false, 1, NEO_AA_FXAA, 4, true, true, NEO_FSR_ALL, NEO
 	F(PFNGLUNIFORM1IPROC, Uniform1i) \
 	F(PFNGLUNIFORM1FPROC, Uniform1f) \
 	F(PFNGLUNIFORM2FPROC, Uniform2f) \
+	F(PFNGLUNIFORM2IPROC, Uniform2i) \
 	F(PFNGLUNIFORM4FPROC, Uniform4f) \
 	F(PFNGLUSEPROGRAMPROC, UseProgram) \
 	F(PFNGLVERTEXATTRIBPOINTERPROC, VertexAttribPointer) \
@@ -83,9 +85,11 @@ static struct {
 
 struct Target { GLuint nTex, nFbo; int w, h; };
 
+static const int NEO_UNITS = 12;		// texture units in use
+
 struct Program {
 	GLuint nId;
-	GLint uSize, uMetrics, uRatio, uScale, uZoom, uSharp, uTint, uFlip, uEnds, uThin, uBorrow;
+	GLint uSize, uMetrics, uRatio, uScale, uZoom, uSharp, uTint, uFlip, uEnds, uThin, uBorrow, uLevel, uRadius;
 };
 
 struct Vertex {
@@ -107,6 +111,22 @@ static int nAtlasHeight, nPaletteRows, nImageW, nImageH;
 static Target Color, Edges, Weights, Smooth;	// atlas sized
 static Target UiColor, UiEdges, UiWeights, UiSmooth;	// native resolution
 static Target Scratch, Frame;					// output sized
+static Target Last, Halfway, Final;			// frame generation: the previous frame, the generated one, with the fix layer
+static Target Luma[2][3], Flow[3];				// native resolution and less, one texel per cell
+static UINT64 nLastHash;
+static bool bLastValid;
+
+// what the textures hold
+static bool bDone;								// a finished frame
+static UINT32 nDoneSerial;
+static UINT64 nDoneText;
+static bool bDoneGen;							// Frame and Last are without the fix layer
+static UINT64 nUiHeld;							// the text in UiSmooth
+static std::vector<UINT32> LastText;
+static UINT64 nLastText;
+static NeoGLOptions DoneOpt;
+static GLuint nDoneAtlas;
+static Program pLuma, pFlow, pHalfway;
 static Program pPalettize, pFxaa, pEdges, pWeights, pBlend, pPick, pEasu, pRcas, pImage, pOut;
 static std::vector<Vertex> Vertices;
 
@@ -165,8 +185,9 @@ static bool Build(Program& p, const char* pszName, const std::string& sVertex, c
 
 	gl.UseProgram(p.nId);
 	// texture units are fixed
-	static const char* const pszUnits[] = { "tSource", "tBlend", "tArea", "tSearch", "tPalette", "tZoom", "tIndex" };
-	for (int i = 0; i < 7; i++) {
+	static const char* const pszUnits[] = { "tSource", "tBlend", "tArea", "tSearch", "tPalette", "tZoom", "tIndex",
+		"tPrev", "tCur", "tPrevY", "tCurY", "tFlow" };
+	for (int i = 0; i < NEO_UNITS; i++) {
 		GLint u = gl.GetUniformLocation(p.nId, pszUnits[i]);
 		if (u >= 0) gl.Uniform1i(u, i);
 	}
@@ -181,6 +202,8 @@ static bool Build(Program& p, const char* pszName, const std::string& sVertex, c
 	p.uEnds    = gl.GetUniformLocation(p.nId, "uEnds");
 	p.uThin    = gl.GetUniformLocation(p.nId, "uThin");
 	p.uBorrow  = gl.GetUniformLocation(p.nId, "uBorrow");
+	p.uLevel   = gl.GetUniformLocation(p.nId, "uLevel");
+	p.uRadius  = gl.GetUniformLocation(p.nId, "uRadius");
 	return true;
 }
 
@@ -259,6 +282,12 @@ static void ForgetObjects()
 	nAtlasHeight = nPaletteRows = nImageW = nImageH = 0;
 	Target* t[] = { &Color, &Edges, &Weights, &Smooth, &UiColor, &UiEdges, &UiWeights, &UiSmooth, &Scratch, &Frame };
 	for (int i = 0; i < 10; i++) memset(t[i], 0, sizeof(Target));
+	memset(&Last, 0, sizeof(Last));
+	memset(&Halfway, 0, sizeof(Halfway));
+	memset(&Final, 0, sizeof(Final));
+	memset(Luma, 0, sizeof(Luma));
+	memset(Flow, 0, sizeof(Flow));
+	bLastValid = bDone = false;
 	Program* p[] = { &pPalettize, &pFxaa, &pEdges, &pWeights, &pBlend, &pPick, &pEasu, &pRcas, &pImage, &pOut };
 	for (int i = 0; i < 10; i++) memset(p[i], 0, sizeof(Program));
 }
@@ -335,12 +364,15 @@ static void ContextReset()
 
 	const std::string sQuad = NeoVsQuad, sFull = NeoVsFull;
 	bReady = Build(pPalettize, "palettize", sQuad, NeoPsPalettize)
-		&& Build(pFxaa,  "fxaa",  sFull, NeoPsFxaa)
+		&& Build(pFxaa,  "fxaa",  sQuad, NeoPsFxaa)
 		&& Build(pPick,  "pick",  sQuad, NeoPsPick)
 		&& Build(pEasu,  "easu",  sQuad, NeoPsEasu)
 		&& Build(pRcas,  "rcas",  sQuad, NeoPsRcas)
 		&& Build(pImage, "image", sFull, NeoPsImage)
 		&& Build(pOut,   "out",   sFull, NeoPsOut)
+		&& Build(pLuma,  "luma",  sFull, NeoPsLuma)
+		&& Build(pFlow,  "flow",  sFull, NeoPsFlow)
+		&& Build(pHalfway, "halfway", sFull, NeoPsHalfway)
 		&& (NeoGLOpt.nAa != NEO_AA_SMAA || BuildSmaa(NeoGLOpt.nSmaa, NeoGLOpt.bThin))
 		&& SizeAtlas(1024);
 
@@ -423,8 +455,9 @@ static void PushQuad(float x0, float y0, float x1, float y1, float u0, float v0,
 	}
 }
 
-// FXAA or SMAA, returns the texture with the result. bBorrow: leave out the borrowed texels (tIndex)
-static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target& tWeights, const Target& tSmooth, bool bBorrow)
+// FXAA or SMAA, returns the texture with the result. The nCount uploaded vertices cover what's needed.
+// bBorrow: leave out the borrowed texels (tIndex)
+static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target& tWeights, const Target& tSmooth, GLsizei nCount, bool bBorrow)
 {
 	if (NeoGLOpt.nAa == NEO_AA_OFF) return tColor.nTex;
 
@@ -434,7 +467,7 @@ static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target
 		gl.Uniform1i(pFxaa.uEnds, NeoGLOpt.bEnds);
 		gl.Uniform1i(pFxaa.uThin, NeoGLOpt.bThin);
 		gl.Uniform1i(pFxaa.uBorrow, bBorrow);
-		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		gl.DrawArrays(GL_TRIANGLES, 0, nCount);
 		return tSmooth.nTex;
 	}
 
@@ -477,7 +510,7 @@ static GLuint FilterAtlas(const NeoLayerFrame& f)
 	for (size_t i = 0; i < f.Layers.size(); i++) {
 		const NeoLayer& l = f.Layers[i];
 		float q[4] = { (float)f.Slices[l.nSlice].nPalette, 0, 0, 0 };
-		const int g = NEO_LAYER_GUTTER / 2;		// there may be borrowed texels around
+		const int g = NEO_LAYER_GUTTER;		// borrowed texels, and room for the filters
 		PushQuad(l.u - g, l.v - g, l.u + l.w + g, l.v + l.h + g, 0, 0, 0, 0, q, 0, 0, 0);
 	}
 	Upload();
@@ -493,7 +526,7 @@ static GLuint FilterAtlas(const NeoLayerFrame& f)
 	gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)Vertices.size());
 
 	Bind(6, nTexIndex);
-	return Antialias(Color, Edges, Weights, Smooth, true);
+	return Antialias(Color, Edges, Weights, Smooth, (GLsizei)Vertices.size(), true);
 }
 
 static void SetTint(const Program& p, int nLayer)
@@ -715,8 +748,8 @@ static void DrawImage(const void* pPixels, int w, int h, int nPitch)
 	gl.DrawArrays(GL_TRIANGLES, 0, 3);
 }
 
-// The fix layer, with the same filters as the sprites
-static void DrawUi(const UINT32* pPixels, int w, int h)
+// The fix layer, with the same filters as the sprites. bFiltered: that's already done
+static void DrawUi(const UINT32* pPixels, int w, int h, bool bFiltered)
 {
 	const int S = NeoGLOpt.nScale;
 
@@ -744,8 +777,23 @@ static void DrawUi(const UINT32* pPixels, int w, int h)
 		return;
 	}
 
-	Vertices.clear();
 	const float q[4] = { 0, 0, 0, 0 };
+	if (!bFiltered) {
+		UploadImage(pPixels, w, h, w * 4);
+		gl.Disable(GL_BLEND);
+		gl.Scissor(0, 0, w, h);
+		gl.ClearColor(0, 0, 0, 0);
+		Use(pImage, UiColor);
+		gl.Uniform1i(pImage.uScale, 1);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		Vertices.clear();
+		PushQuad(0, 0, w, h, 0, 0, 0, 0, q, 0, 0, 0);
+		Upload();
+		Antialias(UiColor, UiEdges, UiWeights, UiSmooth, (GLsizei)Vertices.size(), false);
+	}
+	const GLuint nTex = (NeoGLOpt.nAa == NEO_AA_OFF) ? UiColor.nTex : UiSmooth.nTex;
+
+	Vertices.clear();
 	for (int cy = 0; cy < ch; cy++) {
 		for (int cx = 0; cx < cw; cx++) {
 			if (!Used[cy * cw + cx]) continue;
@@ -757,19 +805,11 @@ static void DrawUi(const UINT32* pPixels, int w, int h)
 	}
 	const GLsizei nCount = (GLsizei)Vertices.size();
 
-	UploadImage(pPixels, w, h, w * 4);
-	gl.Disable(GL_BLEND);
-	gl.Scissor(0, 0, w, h);
-	gl.ClearColor(0, 0, 0, 0);
-	Use(pImage, UiColor);
-	gl.Uniform1i(pImage.uScale, 1);
-	gl.DrawArrays(GL_TRIANGLES, 0, 3);
-	GLuint nTex = Antialias(UiColor, UiEdges, UiWeights, UiSmooth, false);
-
 	Upload();
 	Bind(0, nTex);
 	gl.Scissor(0, 0, Frame.w, Frame.h);
 	gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	gl.ClearColor(0, 0, 0, 0);
 
 	if (NeoGLOpt.nUi != NEO_UI_AA_FSR || S == 1) {
 		Bind(5, nTexZoom);
@@ -799,6 +839,102 @@ static void DrawUi(const UINT32* pPixels, int w, int h)
 	}
 }
 
+static void FillPass(const Program& p, const Target& t, GLuint nSource)
+{
+	Use(p, t);
+	if (nSource) Bind(0, nSource);
+	gl.DrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+// Games running at 30 pictures per second show each one twice. Everything is shown one frame later here, and every first
+// frame of a new picture is replaced by one halfway from the previous picture. Returns the texture to show
+static GLuint GenerateFrame(int nWidth, int nHeight, UINT64 nHash)
+{
+	const int w = Frame.w, h = Frame.h;
+	const bool bValid = bLastValid && Last.nTex && Last.w == w && Last.h == h;
+	const bool bChanged = !bValid || nHash != nLastHash;
+	const bool bHalfway = bValid && bChanged;
+
+	bLastValid = true;
+	nLastHash = nHash;
+
+	GLuint nShow = bValid ? Last.nTex : Frame.nTex;
+	const int cw = (nWidth + NEO_FRAMEGEN_CELL - 1) / NEO_FRAMEGEN_CELL, ch = (nHeight + NEO_FRAMEGEN_CELL - 1) / NEO_FRAMEGEN_CELL;
+	bool bReadyHere = bHalfway && SizeTarget(Halfway, w, h);
+	for (int i = 0; i < 3 && bReadyHere; i++) {
+		bReadyHere = SizeTarget(Luma[0][i], nWidth >> i, nHeight >> i) && SizeTarget(Luma[1][i], nWidth >> i, nHeight >> i) && SizeTarget(Flow[i], i == 2 ? (cw + 1) / 2 : cw, i == 2 ? (ch + 1) / 2 : ch);
+	}
+
+	if (bReadyHere) {
+		gl.Disable(GL_BLEND);
+		gl.Disable(GL_SCISSOR_TEST);
+
+		for (int n = 0; n < 2; n++) {
+			for (int i = 0; i < 3; i++) FillPass(pLuma, Luma[n][i], i ? Luma[n][i - 1].nTex : n ? Frame.nTex : Last.nTex);
+		}
+
+		static const int nRadius[3][2] = { { 1, 1 }, { 1, 1 }, { 10, 6 } };
+		for (int i = 2; i >= 0; i--) {
+			Bind(9, Luma[0][i].nTex);
+			Bind(10, Luma[1][i].nTex);
+			Bind(11, i < 2 ? Flow[i + 1].nTex : 0);
+			Use(pFlow, Flow[i]);
+			gl.Uniform1i(pFlow.uLevel, 1 << i);
+			gl.Uniform2i(pFlow.uRadius, nRadius[i][0], nRadius[i][1]);
+			gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		}
+
+		Bind(7, Last.nTex);
+		Bind(8, Frame.nTex);
+		Bind(11, Flow[0].nTex);
+		Use(pHalfway, Halfway);
+		gl.Uniform1i(pHalfway.uScale, w / nWidth);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+		nShow = Halfway.nTex;
+	}
+
+	std::swap(Frame, Last);		// the textures keep their content, nShow stays valid
+	return nShow;
+}
+
+// The fix layer stays out of the frame generation and goes on top of the result. It's late by the same frame as the
+// sprites, texts often hide what happens behind them
+static GLuint AddText(GLuint nShow, const NeoLayerFrame& f, UINT64 nText, int nWidth, int nHeight, bool bLate, bool bSameOpt)
+{
+	if (!bSameOpt) nUiHeld = 0;
+	if (!bLate) {
+		LastText.clear();
+		if (f.bText) LastText = f.Text;
+		nLastText = nText;
+	}
+
+	if (!LastText.empty() && SizeTarget(Final, Frame.w, Frame.h)) {
+		gl.Disable(GL_BLEND);
+		gl.Disable(GL_SCISSOR_TEST);
+		Use(pOut, Final);
+		Bind(0, nShow);
+		gl.Uniform1i(pOut.uFlip, -1);
+		gl.DrawArrays(GL_TRIANGLES, 0, 3);
+
+		gl.Enable(GL_SCISSOR_TEST);
+		std::swap(Frame, Final);		// that's where the texts are drawn
+		if (NeoGLOpt.nUi != NEO_UI_OFF) DrawUi(&LastText[0], nWidth, nHeight, nUiHeld == nLastText);
+		else DrawImage(&LastText[0], nWidth, nHeight, nWidth * 4);
+		std::swap(Frame, Final);
+		nUiHeld = nLastText;
+		nShow = Final.nTex;
+	}
+
+	if (bLate) {
+		if (nText != nLastText) {
+			LastText.clear();
+			if (f.bText) LastText = f.Text;
+		}
+		nLastText = nText;
+	}
+	return nShow;
+}
+
 void NeoGLPresent(retro_video_refresh_t video_cb, const void* pPixels, int nWidth, int nHeight, int nPitch)
 {
 	const int S = NeoGLOpt.nScale;
@@ -819,33 +955,66 @@ void NeoGLPresent(retro_video_refresh_t video_cb, const void* pPixels, int nWidt
 	gl.Disable(GL_CULL_FACE);
 	gl.Disable(GL_FRAMEBUFFER_SRGB);
 	gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	for (int i = 0; i < 6; i++) gl.BindSampler(i, 0);
+	for (int i = 0; i < NEO_UNITS; i++) gl.BindSampler(i, 0);
 
 	if (NeoGLOpt.nAa == NEO_AA_SMAA && (NeoGLOpt.nSmaa != nBuiltSmaa || NeoGLOpt.bThin != bBuiltThin) && !BuildSmaa(NeoGLOpt.nSmaa, NeoGLOpt.bThin)) bReady = false;
 
+	NeoLayersEndFrame();
 	const NeoLayerFrame& f = NeoLayersFrame;
 	bool bLayers = bReady && bNeoLayersEnabled && f.bValid && f.nWidth == nWidth && f.nHeight == nHeight && SizeAtlas(f.nAtlasHeight);
+	bool bShow = true;
+	if (bNeoLayersEnabled && !bLayers) {
+		// the regular renderer takes over, from the next frame if it wasn't running
+		bShow = nNeoLayersFallback > 0 && nNeoLayersFallback < 60;
+		if (!bShow) nNeoLayersFallback = 60;
+	}
 
-	if (SizeTarget(Scratch, w, h) && SizeTarget(Frame, w, h)) {
-		GLuint nAtlas = (bLayers && !f.Layers.empty()) ? FilterAtlas(f) : 0;
+	if (bShow && SizeTarget(Scratch, w, h) && SizeTarget(Frame, w, h)) {
+		// Games often show each picture twice, don't draw it again
+		const UINT64 nText = (bLayers && f.bText) ? NeoHash(1, &f.Text[0], f.Text.size() * sizeof(f.Text[0])) : 0;
+		const bool bGen = NeoGLOpt.bFrameGen && bReady && NeoGameStarted();
+		const bool bTextLater = bGen && bLayers;
+		if (bTextLater != bDoneGen) bDone = bLastValid = false;
+		bDoneGen = bTextLater;
+		const bool bLate = bLastValid;
+		const bool bSameOpt = bDone && bLayers && !memcmp(&DoneOpt, &NeoGLOpt, sizeof(NeoGLOpt));
+		const bool bSameSprites = bSameOpt && nDoneSerial == f.nSerial;
+		const bool bSameText = bSameOpt && nDoneText == nText;
+		GLuint nShow;
 
-		gl.Enable(GL_SCISSOR_TEST);
-		gl.Scissor(0, 0, w, h);
-		gl.BindFramebuffer(GL_FRAMEBUFFER, Frame.nFbo);
-		gl.ClearColor(((f.nBackground >> 16) & 255) / 255.0f, ((f.nBackground >> 8) & 255) / 255.0f, (f.nBackground & 255) / 255.0f, 1);
-		gl.Clear(GL_COLOR_BUFFER_BIT);
+		if (bSameSprites && (bSameText || bTextLater)) {
+			nShow = bLastValid ? Last.nTex : Frame.nTex;
+		} else {
+			if (!bSameSprites) nDoneAtlas = (bLayers && !f.Layers.empty()) ? FilterAtlas(f) : 0;
 
-		if (nAtlas) DrawLayers(f, nAtlas);
-		if (!bLayers) DrawImage(pPixels, nWidth, nHeight, nPitch);
-		else if (f.bText) {
-			if (NeoGLOpt.nUi != NEO_UI_OFF && nPitch == nWidth * 4) DrawUi(&f.Text[0], nWidth, nHeight);
-			else DrawImage(&f.Text[0], nWidth, nHeight, nPitch);
+			gl.Enable(GL_SCISSOR_TEST);
+			gl.Scissor(0, 0, w, h);
+			gl.BindFramebuffer(GL_FRAMEBUFFER, Frame.nFbo);
+			gl.ClearColor(((f.nBackground >> 16) & 255) / 255.0f, ((f.nBackground >> 8) & 255) / 255.0f, (f.nBackground & 255) / 255.0f, 1);
+			gl.Clear(GL_COLOR_BUFFER_BIT);
+
+			if (nDoneAtlas) DrawLayers(f, nDoneAtlas);
+			if (!bLayers) DrawImage(pPixels, nWidth, nHeight, nPitch);
+			else if (f.bText && !bTextLater) {
+				if (NeoGLOpt.nUi != NEO_UI_OFF && nPitch == nWidth * 4) DrawUi(&f.Text[0], nWidth, nHeight, bSameText);
+				else DrawImage(&f.Text[0], nWidth, nHeight, nPitch);
+			}
+
+			bDone = bLayers;
+			nDoneSerial = f.nSerial;
+			nDoneText = nText;
+			memcpy(&DoneOpt, &NeoGLOpt, sizeof(NeoGLOpt));
+
+			nShow = Frame.nTex;
+			if (bGen) nShow = GenerateFrame(nWidth, nHeight, bLayers ? f.nMoves : NeoHash(0, pPixels, (size_t)nPitch * nHeight));
+			else bLastValid = false;
 		}
+		if (bTextLater) nShow = AddText(nShow, f, nText, nWidth, nHeight, bLate, bSameOpt);
 
 		// OpenGL has the first line at the bottom
 		gl.Disable(GL_BLEND);
 		gl.Disable(GL_SCISSOR_TEST);
-		Bind(0, Frame.nTex);
+		Bind(0, nShow);
 		gl.BindFramebuffer(GL_FRAMEBUFFER, hw.get_current_framebuffer());
 		gl.Viewport(0, 0, w, h);
 		gl.UseProgram(pOut.nId);
@@ -853,7 +1022,7 @@ void NeoGLPresent(retro_video_refresh_t video_cb, const void* pPixels, int nWidt
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
 	}
 
-	for (int i = 5; i >= 0; i--) Bind(i, 0);
+	for (int i = NEO_UNITS - 1; i >= 0; i--) Bind(i, 0);
 	gl.BindBuffer(GL_ARRAY_BUFFER, 0);
 	gl.BindVertexArray(0);
 	gl.UseProgram(0);

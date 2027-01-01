@@ -433,7 +433,11 @@ void main() {
 
 static const char NeoPsOut[] = R"GLSL(
 uniform sampler2D tSource;
-uniform int uFlip;
+uniform int uFlip;	// the last line, -1: as is
 out vec4 oColor;
-void main() { oColor = vec4(texelFetch(tSource, ivec2(int(gl_FragCoord.x), uFlip - int(gl_FragCoord.y)), 0).rgb, 1.0); }
+void main()
+{
+	ivec2 p = ivec2(gl_FragCoord.xy);
+	oColor = vec4(texelFetch(tSource, ivec2(p.x, uFlip < 0 ? p.y : uFlip - p.y), 0).rgb, 1.0);
+}
 )GLSL";

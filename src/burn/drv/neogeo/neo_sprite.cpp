@@ -222,6 +222,10 @@ INT32 NeoRenderSprites()
 			}
 #endif
 
+#ifdef NEO_LAYER_RENDERER
+			if (bNeoLayersEnabled && !nNeoLayersFallback) continue;
+#endif
+
 			if (nBankXPos >= 0 && nBankXPos < (nNeoScreenWidth - nBankXZoom - 1)) {
 				RenderBank[nBankXZoom]();
 			} else {
@@ -244,6 +248,10 @@ INT32 NeoRenderSprites()
 void NeoUpdateSprites(INT32 nOffset, INT32 nSize)
 {
 	if (!NeoSpriteROMActive) return;
+
+#ifdef NEO_LAYER_RENDERER
+	NeoLayersForget();
+#endif
 
 	for (INT32 i = nOffset & ~127; i < nOffset + nSize; i += 128) {
 		bool bTransparent = true;

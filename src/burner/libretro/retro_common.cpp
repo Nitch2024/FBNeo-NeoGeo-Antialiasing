@@ -562,6 +562,20 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_sharpness =
 	},
 	"0.2"
 };
+static struct retro_core_option_v2_definition var_fbneo_neogeo_framegen = {
+	"fbneo-neogeo-framegen",
+	"Antialiasing: Experimental 60FPS for Metal Slug Games",
+	"Experimental 60FPS for Metal Slug Games",
+	"Metal Slug games run at 30FPS. This uses FlowScale to interpolate between frames and display a smoother 60FPS.",
+	NULL,
+	"antialiasing",
+	{
+		{ "disabled", NULL },
+		{ "enabled", NULL },
+		{ NULL, NULL },
+	},
+	"disabled"
+};
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_debug = {
 	"fbneo-neogeo-layer-debug",
 	"Antialiasing: Debug Mode",
@@ -1264,6 +1278,7 @@ void set_environment()
 		vars_systems.push_back(&var_fbneo_neogeo_layer_fsr);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_ui);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_sharpness);
+		vars_systems.push_back(&var_fbneo_neogeo_framegen);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_debug);
 	}
 #endif
@@ -1768,6 +1783,18 @@ static int percent_parser(const char *value)
 	return (int)((double)nVal * 256.0 / 100.0 + 0.5);
 }
 
+#ifdef NEO_LAYER_RENDERER
+// These run at 30 pictures per second
+static bool is_metal_slug()
+{
+	const char* pszNames[] = { BurnDrvGetTextA(DRV_NAME), BurnDrvGetTextA(DRV_PARENT) };
+	for (int i = 0; i < 2; i++) {
+		if (pszNames[i] && (strncmp(pszNames[i], "mslug", 5) == 0 || strncmp(pszNames[i], "ms4plus", 7) == 0 || strncmp(pszNames[i], "ms5p", 4) == 0)) return true;
+	}
+	return false;
+}
+#endif
+
 void check_variables(void)
 {
 	struct retro_variable var = {0};
@@ -1974,6 +2001,12 @@ void check_variables(void)
 		var.key = var_fbneo_neogeo_layer_debug.key;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 			NeoGLOpt.bShowLayers = (strcmp(var.value, "enabled") == 0);
+
+		var.key = var_fbneo_neogeo_framegen.key;
+		NeoGLOpt.bFrameGen = is_metal_slug() && environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && strcmp(var.value, "enabled") == 0;
+
+		// The 68000 can't always keep up with 30 pictures per second
+		if (NeoGLOpt.bFrameGen && nBurnCPUSpeedAdjust < 0x200) nBurnCPUSpeedAdjust = 0x200;
 	}
 #endif
 
