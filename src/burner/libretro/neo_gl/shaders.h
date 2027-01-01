@@ -65,7 +65,8 @@ const int kSteps = 12;
 const float kStep[kSteps] = float[kSteps](1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0);
 const float kSubpix = 0.5;
 
-float Luma(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)) + c.a; }
+// Like SMAA's colour edges, with alpha: the channel that changes the most counts
+float Most(vec4 d) { d = abs(d); return max(max(d.r, d.g), max(d.b, d.a)); }
 float At(vec2 p, vec4 w) { return dot(textureLod(tSource, p, 0.0), w); }
 float EndLuma(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)) + c.a; }
 
@@ -74,9 +75,7 @@ float EndLuma(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)) + c.a; }
 vec4 EndColor(sampler2D t, ivec2 p, ivec2 side) {
 	ivec2 m = textureSize(t, 0) - 1, dir = abs(side.yx);
 	vec4 other = texelFetch(t, clamp(p + side, ivec2(0), m), 0);
-	vec4 own = texelFetch(t, p, 0);
-	if (abs(own.a - other.a) > 0.1) return other;	// the outline: no colour is halfway to nothing
-	float a = EndLuma(own), d = EndLuma(other) - a;
+	float a = EndLuma(texelFetch(t, p, 0)), d = EndLuma(other) - a;
 	if (abs(d) < 0.03) return other;
 	for (int k = 1; k <= 16; k++) {
 		bool found = false;
@@ -95,10 +94,13 @@ vec4 EndColor(sampler2D t, ivec2 p, ivec2 side) {
 }
 
 // How much of the pixel across the edge to blend in, from the distance to the ends of that edge
-float EdgeSearch(vec2 pos, float lM, float lOther, float gMin, vec2 across, vec2 along, vec4 w) {
-	float g = abs(lOther - lM);
-	if (g < gMin) return 0.0;
-	float grad = g * 0.25, lEdge = 0.5 * (lOther + lM);
+float EdgeOffset(vec2 pos, vec4 cM, vec4 cOther, float gMin, vec2 across, vec2 along) {
+	vec4 d = abs(cOther - cM);
+	float g = Most(d);
+	if (g < gMin || g == 0.0) return 0.0;
+	// follow the edge in the channel it's the strongest in, always alpha for the outline of the layer
+	vec4 w = d.a >= g ? vec4(0, 0, 0, 1) : d.g >= g ? vec4(0, 1, 0, 0) : d.r >= g ? vec4(1, 0, 0, 0) : vec4(0, 0, 1, 0);
+	float lM = dot(cM, w), lEdge = 0.5 * (lM + dot(cOther, w)), grad = g * 0.25;
 	vec2 e = pos + across * 0.5;
 	float dA = 0.0, dB = 0.0, lA = 0.0, lB = 0.0;
 	bool endA = false, endB = false;
@@ -108,13 +110,6 @@ float EdgeSearch(vec2 pos, float lM, float lOther, float gMin, vec2 across, vec2
 	}
 	if ((((dA < dB) ? lA : lB) < 0.0) == (lM < lEdge)) return 0.0;
 	return 0.5 - min(dA, dB) / (dA + dB);
-}
-
-// The outline of a layer is an edge in its mask. The colours along it change, and would end the search too early
-float EdgeOffset(vec2 pos, vec4 cM, vec4 cOther, float gMin, vec2 across, vec2 along) {
-	float f = EdgeSearch(pos, Luma(cM), Luma(cOther), gMin, across, along, vec4(0.299, 0.587, 0.114, 1.0));
-	if (abs(cM.a - cOther.a) > 0.1) f = max(f, EdgeSearch(pos, cM.a, cOther.a, 0.0, across, along, vec4(0.0, 0.0, 0.0, 1.0)));
-	return f;
 }
 
 vec4 Across(ivec2 i, ivec2 side) {
@@ -127,24 +122,23 @@ void main() {
 	#define P(x, y) texelFetch(tSource, clamp(i + ivec2(x, y), ivec2(0), m), 0)
 	vec4 M = P(0, 0);
 	vec4 N = P(0,-1), S = P(0,1), W = P(-1,0), E = P(1,0);
-	float lM = Luma(M), lN = Luma(N), lS = Luma(S), lW = Luma(W), lE = Luma(E);
-	float hi = max(lM, max(max(lN, lS), max(lW, lE)));
-	float lo = min(lM, min(min(lN, lS), min(lW, lE)));
-	float range = hi - lo;
-	if (range < max(0.0312, 0.125 * clamp(hi - 1.0, 0.0, 1.0))) { oColor = M; return; }
+	vec4 hi = max(M, max(max(N, S), max(W, E)));
+	vec4 lo = min(M, min(min(N, S), min(W, E)));
+	float range = Most(hi - lo);
+	if (range < max(0.0312, 0.125 * max(hi.r, max(hi.g, hi.b)))) { oColor = M; return; }
 
-	float lNW = Luma(P(-1,-1)), lNE = Luma(P(1,-1)), lSW = Luma(P(-1,1)), lSE = Luma(P(1,1));
-	float eH = abs(lNW + lSW - 2.0 * lW) + 2.0 * abs(lN + lS - 2.0 * lM) + abs(lNE + lSE - 2.0 * lE);
-	float eV = abs(lNW + lNE - 2.0 * lN) + 2.0 * abs(lW + lE - 2.0 * lM) + abs(lSW + lSE - 2.0 * lS);
+	vec4 NW = P(-1,-1), NE = P(1,-1), SW = P(-1,1), SE = P(1,1);
+	float eH = Most(NW + SW - 2.0 * W) + 2.0 * Most(N + S - 2.0 * M) + Most(NE + SE - 2.0 * E);
+	float eV = Most(NW + NE - 2.0 * N) + 2.0 * Most(W + E - 2.0 * M) + Most(SW + SE - 2.0 * S);
 	bool horz = eH >= eV;
-	bool first = horz ? abs(lN - lM) >= abs(lS - lM) : abs(lW - lM) >= abs(lE - lM);
+	bool first = horz ? Most(N - M) >= Most(S - M) : Most(W - M) >= Most(E - M);
 
 	vec2 px = 1.0 / vec2(m + 1), pos = gl_FragCoord.xy * px, X = vec2(px.x, 0.0), Y = vec2(0.0, px.y);
 	vec2 across = (horz ? Y : X) * (first ? -1.0 : 1.0);
 
 	// blend isolated pixels
-	float avg = (2.0 * (lN + lS + lW + lE) + lNW + lNE + lSW + lSE) / 12.0;
-	float sub = smoothstep(0.0, 1.0, clamp(abs(avg - lM) / range, 0.0, 1.0));
+	vec4 avg = (2.0 * (N + S + W + E) + NW + NE + SW + SE) / 12.0;
+	float sub = smoothstep(0.0, 1.0, clamp(Most(avg - M) / range, 0.0, 1.0));
 	sub = sub * sub * kSubpix;
 
 	vec2 o = vec2(0.0);
@@ -245,9 +239,7 @@ float EndLuma(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)) + c.a; }
 vec4 EndColor(sampler2D t, ivec2 p, ivec2 side) {
 	ivec2 m = textureSize(t, 0) - 1, dir = abs(side.yx);
 	vec4 other = texelFetch(t, clamp(p + side, ivec2(0), m), 0);
-	vec4 own = texelFetch(t, p, 0);
-	if (abs(own.a - other.a) > 0.1) return other;	// the outline: no colour is halfway to nothing
-	float a = EndLuma(own), d = EndLuma(other) - a;
+	float a = EndLuma(texelFetch(t, p, 0)), d = EndLuma(other) - a;
 	if (abs(d) < 0.03) return other;
 	for (int k = 1; k <= 16; k++) {
 		bool found = false;
