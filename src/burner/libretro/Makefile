@@ -549,7 +549,7 @@ else
 	endif
 	ifeq ($(SUBSET)$(NEO_LAYER_RENDERER),neogeo1)
 		# keeps it apart from the regular Neo Geo core
-		TARGET := fbneo_neogeo_antialiasing_libretro.dll
+		TARGET := fbneo_neogeo_nextgen_libretro.dll
 	endif
 endif
 

@@ -52,7 +52,7 @@ make generate-files SUBSET=neogeo
 make platform=win SUBSET=neogeo CC=clang CXX=clang++ -j8
 ```
 
-This makes `fbneo_neogeo_antialiasing_libretro.dll`.
+This makes `fbneo_neogeo_nextgen_libretro.dll`.
 
 ## Where things are
 
