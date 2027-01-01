@@ -36,15 +36,6 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 4. Interpolates frames with FlowScale (Metal Slug games, optional)
 5. Adds the UI on top
 
-## Frame generation
-
-Metal Slug games run at 30FPS and show each picture twice. **Experimental 60FPS for Metal Slug Games** uses FlowScale to interpolate between frames and display a smoother 60FPS.
-
-- The UI is drawn on top afterwards, so scores and text stay clean
-- The emulated CPU runs at 200%, which avoids most of the slowdowns of the original games
-- It adds one frame of lag, and small things that flash can look broken for one frame
-- It's off by default: turn it on in Core Options > Antialiasing Settings
-
 **[See the comparison](https://nitch2024.github.io/FBNeo-NeoGeo-NextGen/)**: 109 games, original and FXAA, full screen at 1x.
 
 ## Install
