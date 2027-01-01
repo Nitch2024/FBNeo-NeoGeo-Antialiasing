@@ -18,14 +18,15 @@ Based on [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) and its [libretr
 
 **[See all 109 games](https://nitch2024.github.io/FBNeo-NeoGeo-NextGen/)**
 
-## Why not a normal FXAA/SMAA shader?
+## Why not a normal FXAA/SMAA shader or Lossless Scaling?
 
-A post-process shader runs on the finished screen, and that's too late for scaled sprites.
+They both work on the finished screen, and that's too late.
 
 - **Pixels are already lost.** The Neo Geo shrinks sprites by skipping rows and columns of pixels. On the finished screen those pixels are gone and the outlines are broken into uneven steps. FXAA and SMAA look for clean, regular edges, so they can't smooth these properly, and they can't bring back lost pixels. The jagged pattern also changes with every zoom step, so it shimmers.
 - **Everything is one flat picture.** A shader can't tell which edge belongs to a character, the background or the UI, so it mixes them and filters all of it.
+- **Frame generation has to come before the UI and CRT effects.** Lossless Scaling only sees the final picture, with the UI and the CRT shader already in it. Scores and text get mixed up with the motion behind them, and scanlines and masks, which should stay still, get moved along with the sprites. This core generates the frame from the sprites alone, then draws the UI on top, and RetroArch applies the CRT shader last.
 
-The order has to be the other way around: antialias each layer at its original size, with all its pixels, and only then scale it.
+For antialiasing too, the order has to be the other way around: antialias each layer at its original size, with all its pixels, and only then scale it.
 
 ## How it works
 
