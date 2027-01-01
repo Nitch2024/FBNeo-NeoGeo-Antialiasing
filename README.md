@@ -10,11 +10,13 @@
 
 Based on [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) and its [libretro port](https://github.com/libretro/FBNeo).
 
-**SNK vs. Capcom - SVC Chaos**, full screen at 1x
-
-| Original | FXAA |
-| --- | --- |
-| ![SNK vs. Capcom - SVC Chaos, original](https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-NextGen/gh-pages/img/svc_original.png) | ![SNK vs. Capcom - SVC Chaos, FXAA](https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-NextGen/gh-pages/img/svc_fxaa.png) |
+<table>
+<tr><th width="50%">Original</th><th width="50%">FXAA</th></tr>
+<tr>
+<td><img src="https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-NextGen/gh-pages/img/svc_original_large.png" width="100%" alt="SNK vs. Capcom - SVC Chaos, original"></td>
+<td><img src="https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-NextGen/gh-pages/img/svc_fxaa_large.png" width="100%" alt="SNK vs. Capcom - SVC Chaos, FXAA"></td>
+</tr>
+</table>
 
 **[See all 109 games](https://nitch2024.github.io/FBNeo-NeoGeo-NextGen/)**
 
