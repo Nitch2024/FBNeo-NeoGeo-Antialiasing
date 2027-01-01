@@ -513,6 +513,20 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_outlines = 
 	},
 	"enabled"
 };
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_linear = {
+	"fbneo-neogeo-layer-linear",
+	"Antialiasing: linear blending",
+	"Linear blending",
+	"Mixes colors as light when antialiasing, when shrinking sprites and when drawing layers over each other. Disabled, mixed pixels come out darker",
+	NULL,
+	"antialiasing",
+	{
+		{ "enabled", NULL },
+		{ "disabled", NULL },
+		{ NULL, NULL },
+	},
+	"enabled"
+};
 static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_fsr = {
 	"fbneo-neogeo-layer-fsr",
 	"Antialiasing: upscaling for higher resolutions",
@@ -1275,6 +1289,7 @@ void set_environment()
 		vars_systems.push_back(&var_fbneo_neogeo_layer_aa);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_ends);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_outlines);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_linear);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_fsr);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_ui);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_sharpness);
@@ -1985,6 +2000,10 @@ void check_variables(void)
 		var.key = var_fbneo_neogeo_layer_outlines.key;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 			NeoGLOpt.bThin = (strcmp(var.value, "enabled") == 0);
+
+		var.key = var_fbneo_neogeo_layer_linear.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.bLinear = (strcmp(var.value, "enabled") == 0);
 
 		var.key = var_fbneo_neogeo_layer_fsr.key;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)

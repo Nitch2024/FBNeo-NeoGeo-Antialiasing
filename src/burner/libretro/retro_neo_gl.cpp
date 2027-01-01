@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-NeoGLOptions NeoGLOpt = { false, 1, NEO_AA_FXAA, 4, true, true, NEO_FSR_ALL, NEO_UI_AA, 0.2f, false };
+NeoGLOptions NeoGLOpt = { false, 1, NEO_AA_FXAA, 4, true, true, true, NEO_FSR_ALL, NEO_UI_AA, 0.2f, false };
 
 #define GL_FUNCS(F) \
 	F(PFNGLACTIVETEXTUREPROC, ActiveTexture) \
@@ -89,7 +89,7 @@ static const int NEO_UNITS = 12;		// texture units in use
 
 struct Program {
 	GLuint nId;
-	GLint uSize, uMetrics, uRatio, uScale, uZoom, uSharp, uTint, uFlip, uEnds, uThin, uBorrow, uLevel, uRadius;
+	GLint uSize, uMetrics, uRatio, uScale, uZoom, uSharp, uTint, uFlip, uEnds, uThin, uBorrow, uLevel, uRadius, uLinear;
 };
 
 struct Vertex {
@@ -111,6 +111,8 @@ static int nAtlasHeight, nPaletteRows, nImageW, nImageH;
 static Target Color, Edges, Weights, Smooth;	// atlas sized
 static Target UiColor, UiEdges, UiWeights, UiSmooth;	// native resolution
 static Target Scratch, Frame;					// output sized
+static Target Canvas;							// sRGB: the layers are blended as light there, then copied to Frame
+static const Target* pOnto = &Frame;			// where the layers and the texts go
 static Target Last, Halfway, Final;			// frame generation: the previous frame, the generated one, with the fix layer
 static Target Luma[2][3], Flow[3];				// native resolution and less, one texel per cell
 static UINT64 nLastHash;
@@ -157,7 +159,7 @@ static bool Build(Program& p, const char* pszName, const std::string& sVertex, c
 	memset(&p, 0, sizeof(p));
 
 	GLuint v = Compile(GL_VERTEX_SHADER, sHeader + sVertex, pszName);
-	GLuint f = Compile(GL_FRAGMENT_SHADER, sHeader + sFragment, pszName);
+	GLuint f = Compile(GL_FRAGMENT_SHADER, sHeader + NeoPsLinear + sFragment, pszName);
 	if (v && f) {
 		p.nId = gl.CreateProgram();
 		gl.AttachShader(p.nId, v);
@@ -203,6 +205,7 @@ static bool Build(Program& p, const char* pszName, const std::string& sVertex, c
 	p.uThin    = gl.GetUniformLocation(p.nId, "uThin");
 	p.uBorrow  = gl.GetUniformLocation(p.nId, "uBorrow");
 	p.uLevel   = gl.GetUniformLocation(p.nId, "uLevel");
+	p.uLinear  = gl.GetUniformLocation(p.nId, "uLinear");
 	p.uRadius  = gl.GetUniformLocation(p.nId, "uRadius");
 	return true;
 }
@@ -250,7 +253,7 @@ static bool SizeTarget(Target& t, int w, int h)
 		gl.GenFramebuffers(1, &t.nFbo);
 	}
 	gl.BindTexture(GL_TEXTURE_2D, t.nTex);
-	gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	gl.TexImage2D(GL_TEXTURE_2D, 0, &t == &Canvas ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 	gl.BindFramebuffer(GL_FRAMEBUFFER, t.nFbo);
 	gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.nTex, 0);
 	t.w = w;
@@ -280,8 +283,8 @@ static void ForgetObjects()
 	nVao = nVbo = 0;
 	nTexIndex = nTexPalette = nTexZoom = nTexArea = nTexSearch = nTexImage = 0;
 	nAtlasHeight = nPaletteRows = nImageW = nImageH = 0;
-	Target* t[] = { &Color, &Edges, &Weights, &Smooth, &UiColor, &UiEdges, &UiWeights, &UiSmooth, &Scratch, &Frame };
-	for (int i = 0; i < 10; i++) memset(t[i], 0, sizeof(Target));
+	Target* t[] = { &Color, &Edges, &Weights, &Smooth, &UiColor, &UiEdges, &UiWeights, &UiSmooth, &Scratch, &Frame, &Canvas };
+	for (int i = 0; i < 11; i++) memset(t[i], 0, sizeof(Target));
 	memset(&Last, 0, sizeof(Last));
 	memset(&Halfway, 0, sizeof(Halfway));
 	memset(&Final, 0, sizeof(Final));
@@ -385,8 +388,8 @@ static void ContextReset()
 static void ContextDestroy()
 {
 	if (bReady) {
-		Target* t[] = { &Color, &Edges, &Weights, &Smooth, &UiColor, &UiEdges, &UiWeights, &UiSmooth, &Scratch, &Frame };
-		for (int i = 0; i < 10; i++) {
+		Target* t[] = { &Color, &Edges, &Weights, &Smooth, &UiColor, &UiEdges, &UiWeights, &UiSmooth, &Scratch, &Frame, &Canvas };
+		for (int i = 0; i < 11; i++) {
 			if (t[i]->nFbo) gl.DeleteFramebuffers(1, &t[i]->nFbo);
 			if (t[i]->nTex) gl.DeleteTextures(1, &t[i]->nTex);
 		}
@@ -437,6 +440,30 @@ static void Use(const Program& p, const Target& t)
 	gl.Viewport(0, 0, t.w, t.h);
 	gl.UseProgram(p.nId);
 	gl.Uniform2f(p.uSize, (float)t.w, (float)t.h);
+	gl.Uniform1i(p.uLinear, NeoGLOpt.bLinear ? 2 : 0);
+	gl.Disable(GL_FRAMEBUFFER_SRGB);
+}
+
+// For drawing on the picture. bGamma: blend the colours as they are, like the game expects for its see-through tiles
+static void UseOnto(const Program& p, bool bGamma)
+{
+	Use(p, *pOnto);
+	if (pOnto != &Canvas || bGamma) return;
+	gl.Uniform1i(p.uLinear, 3);
+	gl.Enable(GL_FRAMEBUFFER_SRGB);
+}
+
+// Copy Canvas to t, and go back to drawing on Frame
+static void EndCanvas(const Target& t)
+{
+	pOnto = &Frame;
+	gl.Disable(GL_BLEND);
+	gl.Scissor(0, 0, t.w, t.h);
+	Use(pOut, t);
+	Bind(0, Canvas.nTex);
+	gl.Uniform1i(pOut.uFlip, -1);
+	gl.Uniform1i(pOut.uLinear, 1);
+	gl.DrawArrays(GL_TRIANGLES, 0, 3);
 }
 
 static void Upload()
@@ -455,9 +482,9 @@ static void PushQuad(float x0, float y0, float x1, float y1, float u0, float v0,
 	}
 }
 
-// FXAA or SMAA, returns the texture with the result. The nCount uploaded vertices cover what's needed.
+// FXAA or SMAA, returns the texture with the result. The nCount uploaded vertices from nFirst cover what's needed.
 // bBorrow: leave out the borrowed texels (tIndex)
-static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target& tWeights, const Target& tSmooth, GLsizei nCount, bool bBorrow)
+static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target& tWeights, const Target& tSmooth, GLint nFirst, GLsizei nCount, bool bBorrow)
 {
 	if (NeoGLOpt.nAa == NEO_AA_OFF) return tColor.nTex;
 
@@ -467,7 +494,7 @@ static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target
 		gl.Uniform1i(pFxaa.uEnds, NeoGLOpt.bEnds);
 		gl.Uniform1i(pFxaa.uThin, NeoGLOpt.bThin);
 		gl.Uniform1i(pFxaa.uBorrow, bBorrow);
-		gl.DrawArrays(GL_TRIANGLES, 0, nCount);
+		gl.DrawArrays(GL_TRIANGLES, nFirst, nCount);
 		return tSmooth.nTex;
 	}
 
@@ -490,6 +517,30 @@ static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target
 	return tSmooth.nTex;
 }
 
+// The lines of a layer that are shown, in the atlas. Games scrolling a floor line by line make a slice for each line:
+// most of the lines there are only for the filters to look at
+static bool ShownLines(const NeoLayerFrame& f, const NeoLayer& l, int& v0, int& v1)
+{
+	const NeoLayerSlice& s = f.Slices[l.nSlice];
+	const bool bFull = (l.nYZoom == 0xff);
+	const float ry = 256.0f / (l.nYZoom + 1);
+	// what FSR1 reads around them
+	const float fPad = bFull ? ((l.nXZoom != 0x0f || NeoGLOpt.nScale > 1) ? 5.0f : 0.0f) : 3.0f + 3.0f * ry;
+
+	float a = 1e9f, b = -1e9f;
+	for (int k = 0; k < l.nQuads; k++) {
+		const NeoLayerQuad& q = f.Quads[l.nFirstQuad + k];
+		const int y0 = std::max((int)q.y, (int)s.nStart - 1), y1 = std::min((int)(q.y + q.h), (int)s.nEnd + 1);
+		if (y1 <= y0) continue;
+		const float t = q.v + (bFull ? 0 : q.nZoomLine * ry);
+		a = std::min(a, q.vh ? t + (y0 - q.y) * ry : (float)q.v);
+		b = std::max(b, q.vh ? t + (y1 - q.y) * ry : q.v + 1.0f);
+	}
+	v0 = std::max((int)floorf(a - fPad), (int)l.v - NEO_LAYER_GUTTER);
+	v1 = std::min((int)ceilf(b + fPad), (int)(l.v + l.h) + NEO_LAYER_GUTTER);
+	return v1 > v0;
+}
+
 // Unscaled layers: indices -> colours -> FXAA or SMAA. Layers can't touch each other in the atlas, so this handles all of them at once
 static GLuint FilterAtlas(const NeoLayerFrame& f)
 {
@@ -509,9 +560,28 @@ static GLuint FilterAtlas(const NeoLayerFrame& f)
 	Vertices.clear();
 	for (size_t i = 0; i < f.Layers.size(); i++) {
 		const NeoLayer& l = f.Layers[i];
+		if (l.bShared) continue;
 		float q[4] = { (float)f.Slices[l.nSlice].nPalette, 0, 0, 0 };
 		const int g = NEO_LAYER_GUTTER;		// borrowed texels, and room for the filters
 		PushQuad(l.u - g, l.v - g, l.u + l.w + g, l.v + l.h + g, 0, 0, 0, 0, q, 0, 0, 0);
+	}
+	const GLsizei nAll = (GLsizei)Vertices.size();
+	// slices sharing a layer mostly need the same lines of it
+	struct Lines { int u, v, w, v0, v1; };
+	static std::vector<Lines> Shown;
+	Shown.clear();
+	for (size_t i = 0; i < f.Layers.size(); i++) {
+		const NeoLayer& l = f.Layers[i];
+		Lines n = { l.u, l.v, l.w, 0, 0 };
+		if (ShownLines(f, l, n.v0, n.v1)) Shown.push_back(n);
+	}
+	std::sort(Shown.begin(), Shown.end(), [](const Lines& a, const Lines& b) { return a.v != b.v ? a.v < b.v : a.u != b.u ? a.u < b.u : a.v0 < b.v0; });
+	for (size_t i = 0; i < Shown.size(); ) {
+		Lines n = Shown[i];
+		for (i++; i < Shown.size() && Shown[i].v == n.v && Shown[i].u == n.u && Shown[i].v0 <= n.v1; i++) n.v1 = std::max(n.v1, Shown[i].v1);
+		const float q[4] = { 0, 0, 0, 0 };
+		const int g = NEO_LAYER_GUTTER;
+		PushQuad(n.u - g, n.v0, n.u + n.w + g, n.v1, 0, 0, 0, 0, q, 0, 0, 0);
 	}
 	Upload();
 
@@ -523,10 +593,10 @@ static GLuint FilterAtlas(const NeoLayerFrame& f)
 	Use(pPalettize, Color);
 	gl.Uniform1i(pPalettize.uBorrow, NeoGLOpt.nAa != NEO_AA_OFF);
 	gl.Clear(GL_COLOR_BUFFER_BIT);
-	gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)Vertices.size());
+	gl.DrawArrays(GL_TRIANGLES, 0, nAll);
 
 	Bind(6, nTexIndex);
-	return Antialias(Color, Edges, Weights, Smooth, (GLsizei)Vertices.size(), true);
+	return Antialias(Color, Edges, Weights, Smooth, nAll, (GLsizei)Vertices.size() - nAll, true);
 }
 
 static void SetTint(const Program& p, int nLayer)
@@ -546,13 +616,14 @@ struct Draw {
 	int x0, y0, x1, y1;			// output pixels
 	int nDepth;					// above everything it overlaps
 	bool bFsr;
+	bool bGamma;
 	int nZoom, nOdd;
 };
 
 // layers next to each other in this order, with the same key, are drawn together
 static bool SameBatch(const Draw& a, const Draw& b)
 {
-	return a.nDepth == b.nDepth && a.nOdd == b.nOdd && a.bFsr == b.bFsr && a.nZoom == b.nZoom && !NeoGLOpt.bShowLayers;
+	return a.nDepth == b.nDepth && a.nOdd == b.nOdd && a.bFsr == b.bFsr && a.bGamma == b.bGamma && a.nZoom == b.nZoom && !NeoGLOpt.bShowLayers;
 }
 
 static bool DrawBefore(const Draw& a, const Draw& b)
@@ -560,6 +631,7 @@ static bool DrawBefore(const Draw& a, const Draw& b)
 	if (a.nDepth != b.nDepth) return a.nDepth < b.nDepth;
 	if (a.nOdd != b.nOdd) return a.nOdd < b.nOdd;
 	if (a.bFsr != b.bFsr) return a.bFsr < b.bFsr;
+	if (a.bGamma != b.bGamma) return a.bGamma < b.bGamma;
 	if (a.nZoom != b.nZoom) return a.nZoom < b.nZoom;
 	return a.nLayer < b.nLayer;
 }
@@ -616,6 +688,7 @@ static void DrawLayers(const NeoLayerFrame& f, GLuint nAtlas)
 		const bool bZoomed = l.nXZoom != 0x0f || l.nYZoom != 0xff;
 		d.nLayer = (int)i;
 		d.bFsr = NeoGLOpt.nFsr != NEO_FSR_OFF && (bZoomed || (NeoGLOpt.nFsr == NEO_FSR_ALL && S > 1));
+		d.bGamma = l.bBlends;
 		d.nZoom = l.nYZoom;
 		d.nOdd = l.nSlice & 1;
 
@@ -688,7 +761,7 @@ static void DrawLayers(const NeoLayerFrame& f, GLuint nAtlas)
 		if (!d.bFsr) {
 			gl.Enable(GL_BLEND);
 			gl.Scissor(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
-			Use(pPick, Frame);
+			UseOnto(pPick, d.bGamma);
 			gl.Uniform1i(pPick.uScale, S);
 			gl.Uniform1i(pPick.uZoom, d.nZoom);
 			SetTint(pPick, nTint);
@@ -706,7 +779,7 @@ static void DrawLayers(const NeoLayerFrame& f, GLuint nAtlas)
 		} else {
 			gl.Enable(GL_BLEND);
 			gl.Scissor(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
-			Use(pEasu, Frame);
+			UseOnto(pEasu, d.bGamma);
 		}
 		gl.Uniform2f(pEasu.uRatio, 16.0f / S, 256.0f / ((d.nZoom + 1) * S));
 		SetTint(pEasu, nTint);
@@ -715,7 +788,7 @@ static void DrawLayers(const NeoLayerFrame& f, GLuint nAtlas)
 		if (bRcas) {
 			gl.Enable(GL_BLEND);
 			Bind(0, Scratch.nTex);
-			Use(pRcas, Frame);
+			UseOnto(pRcas, d.bGamma);
 			gl.Uniform1f(pRcas.uSharp, powf(2.0f, -NeoGLOpt.fSharpness));
 			gl.DrawArrays(GL_TRIANGLES, b.nFirstRect, b.nRects);
 		}
@@ -742,8 +815,8 @@ static void DrawImage(const void* pPixels, int w, int h, int nPitch)
 
 	gl.Enable(GL_BLEND);
 	gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-	gl.Scissor(0, 0, Frame.w, Frame.h);
-	Use(pImage, Frame);
+	gl.Scissor(0, 0, pOnto->w, pOnto->h);
+	Use(pImage, *pOnto);
 	gl.Uniform1i(pImage.uScale, NeoGLOpt.nScale);
 	gl.DrawArrays(GL_TRIANGLES, 0, 3);
 }
@@ -789,7 +862,7 @@ static void DrawUi(const UINT32* pPixels, int w, int h, bool bFiltered)
 		Vertices.clear();
 		PushQuad(0, 0, w, h, 0, 0, 0, 0, q, 0, 0, 0);
 		Upload();
-		Antialias(UiColor, UiEdges, UiWeights, UiSmooth, (GLsizei)Vertices.size(), false);
+		Antialias(UiColor, UiEdges, UiWeights, UiSmooth, 0, (GLsizei)Vertices.size(), false);
 	}
 	const GLuint nTex = (NeoGLOpt.nAa == NEO_AA_OFF) ? UiColor.nTex : UiSmooth.nTex;
 
@@ -807,14 +880,14 @@ static void DrawUi(const UINT32* pPixels, int w, int h, bool bFiltered)
 
 	Upload();
 	Bind(0, nTex);
-	gl.Scissor(0, 0, Frame.w, Frame.h);
+	gl.Scissor(0, 0, pOnto->w, pOnto->h);
 	gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	gl.ClearColor(0, 0, 0, 0);
 
 	if (NeoGLOpt.nUi != NEO_UI_AA_FSR || S == 1) {
 		Bind(5, nTexZoom);
 		gl.Enable(GL_BLEND);
-		Use(pPick, Frame);
+		UseOnto(pPick, false);
 		gl.Uniform1i(pPick.uScale, S);
 		gl.Uniform1i(pPick.uZoom, 255);
 		SetTint(pPick, -1);
@@ -823,7 +896,8 @@ static void DrawUi(const UINT32* pPixels, int w, int h, bool bFiltered)
 	}
 
 	const bool bRcas = NeoGLOpt.fSharpness >= 0;
-	Use(pEasu, bRcas ? Scratch : Frame);
+	if (bRcas) Use(pEasu, Scratch);
+	else UseOnto(pEasu, false);
 	if (bRcas) gl.Clear(GL_COLOR_BUFFER_BIT);
 	else gl.Enable(GL_BLEND);
 	gl.Uniform2f(pEasu.uRatio, 16.0f / S, 1.0f / S);
@@ -833,7 +907,7 @@ static void DrawUi(const UINT32* pPixels, int w, int h, bool bFiltered)
 	if (bRcas) {
 		gl.Enable(GL_BLEND);
 		Bind(0, Scratch.nTex);
-		Use(pRcas, Frame);
+		UseOnto(pRcas, false);
 		gl.Uniform1f(pRcas.uSharp, powf(2.0f, -NeoGLOpt.fSharpness));
 		gl.DrawArrays(GL_TRIANGLES, 0, nCount);
 	}
@@ -911,16 +985,18 @@ static GLuint AddText(GLuint nShow, const NeoLayerFrame& f, UINT64 nText, int nW
 	if (!LastText.empty() && SizeTarget(Final, Frame.w, Frame.h)) {
 		gl.Disable(GL_BLEND);
 		gl.Disable(GL_SCISSOR_TEST);
-		Use(pOut, Final);
+		const bool bCanvas = NeoGLOpt.bLinear && SizeTarget(Canvas, Frame.w, Frame.h);
+		pOnto = bCanvas ? &Canvas : &Final;
+		Use(pOut, *pOnto);
 		Bind(0, nShow);
 		gl.Uniform1i(pOut.uFlip, -1);
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
 
 		gl.Enable(GL_SCISSOR_TEST);
-		std::swap(Frame, Final);		// that's where the texts are drawn
 		if (NeoGLOpt.nUi != NEO_UI_OFF) DrawUi(&LastText[0], nWidth, nHeight, nUiHeld == nLastText);
 		else DrawImage(&LastText[0], nWidth, nHeight, nWidth * 4);
-		std::swap(Frame, Final);
+		if (bCanvas) EndCanvas(Final);
+		pOnto = &Frame;
 		nUiHeld = nLastText;
 		nShow = Final.nTex;
 	}
@@ -989,9 +1065,19 @@ void NeoGLPresent(retro_video_refresh_t video_cb, const void* pPixels, int nWidt
 
 			gl.Enable(GL_SCISSOR_TEST);
 			gl.Scissor(0, 0, w, h);
-			gl.BindFramebuffer(GL_FRAMEBUFFER, Frame.nFbo);
-			gl.ClearColor(((f.nBackground >> 16) & 255) / 255.0f, ((f.nBackground >> 8) & 255) / 255.0f, (f.nBackground & 255) / 255.0f, 1);
+			const bool bCanvas = NeoGLOpt.bLinear && bLayers && SizeTarget(Canvas, w, h);
+			pOnto = bCanvas ? &Canvas : &Frame;
+			gl.BindFramebuffer(GL_FRAMEBUFFER, pOnto->nFbo);
+			float c[3];
+			for (int i = 0; i < 3; i++) {
+				c[i] = ((f.nBackground >> (16 - i * 8)) & 255) / 255.0f;
+				if (bCanvas) c[i] = c[i] < 0.04045f ? c[i] / 12.92f : powf((c[i] + 0.055f) / 1.055f, 2.4f);
+			}
+			// some drivers convert the colour even when that's off, so let all of them do it
+			if (bCanvas) gl.Enable(GL_FRAMEBUFFER_SRGB);
+			gl.ClearColor(c[0], c[1], c[2], 1);
 			gl.Clear(GL_COLOR_BUFFER_BIT);
+			gl.Disable(GL_FRAMEBUFFER_SRGB);
 
 			if (nDoneAtlas) DrawLayers(f, nDoneAtlas);
 			if (!bLayers) DrawImage(pPixels, nWidth, nHeight, nPitch);
@@ -999,6 +1085,8 @@ void NeoGLPresent(retro_video_refresh_t video_cb, const void* pPixels, int nWidt
 				if (NeoGLOpt.nUi != NEO_UI_OFF && nPitch == nWidth * 4) DrawUi(&f.Text[0], nWidth, nHeight, bSameText);
 				else DrawImage(&f.Text[0], nWidth, nHeight, nPitch);
 			}
+
+			if (bCanvas) EndCanvas(Frame);
 
 			bDone = bLayers;
 			nDoneSerial = f.nSerial;
@@ -1019,6 +1107,7 @@ void NeoGLPresent(retro_video_refresh_t video_cb, const void* pPixels, int nWidt
 		gl.Viewport(0, 0, w, h);
 		gl.UseProgram(pOut.nId);
 		gl.Uniform1i(pOut.uFlip, h - 1);
+		gl.Uniform1i(pOut.uLinear, 0);
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
 	}
 

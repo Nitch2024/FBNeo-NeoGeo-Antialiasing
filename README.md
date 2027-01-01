@@ -38,6 +38,8 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 4. Interpolates frames with FlowScale (Metal Slug games, optional)
 5. Adds the UI on top
 
+Colors are mixed in linear space when antialiasing, shrinking and drawing the layers over each other (optional, on by default).
+
 ## Install
 
 [Download the zip](https://github.com/Nitch2024/FBNeo-NeoGeo-NextGen/releases/latest) and extract its folders into your RetroArch folder. More help and all the options are in [readme.txt](release/readme.txt).

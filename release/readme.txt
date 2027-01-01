@@ -51,6 +51,10 @@ OPTIONS (Quick Menu > Core Options > Antialiasing Settings)
   Smooth thin outlines                Smooths both sides of outlines one pixel
                                       wide, common on small characters. On by
                                       default
+  Linear blending                     Mixes colors as light when antialiasing,
+                                      shrinking sprites and drawing layers over
+                                      each other. Disabled, mixed pixels come
+                                      out darker. On by default
   Upscaling for higher resolutions    FSR1 (default, smooth) or nearest (blocky
                                       pixels). Hidden at 1x. The third choice
                                       is nearest, except for sprites the game

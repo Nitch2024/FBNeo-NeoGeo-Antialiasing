@@ -42,6 +42,8 @@ struct NeoLayer {
 	INT32 u, v, w, h;			// atlas
 	INT32 nFirstQuad, nQuads;
 	INT32 nStrips;
+	bool bBlends;				// has see-through tiles
+	bool bShared;				// has the picture and the quads of a layer of an earlier slice
 };
 
 // Part of the screen drawn with the same sprite ram and palette (raster effects split the screen)

@@ -19,6 +19,7 @@ struct NeoGLOptions {
 	int nSmaa;				// SMAA preset, 1-4: low, medium, high, ultra
 	bool bEnds;				// antialiasing blends toward the shade found at the end of an edge
 	bool bThin;				// smooth both sides of outlines one pixel wide
+	bool bLinear;			// mix colours as light: antialiasing, shrinking, and drawing the layers on each other
 	int nFsr;				// layers using FSR1: none, shrunk by the game, all the ones that get resized
 	int nUi;				// filters for the fix layer
 	float fSharpness;		// RCAS attenuation in stops, 0 = sharpest, < 0 = no RCAS
