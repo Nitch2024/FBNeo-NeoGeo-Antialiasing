@@ -517,7 +517,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_linear = {
 	"fbneo-neogeo-layer-linear",
 	"Antialiasing: linear blending",
 	"Linear blending",
-	"Mixes colors as light when antialiasing, when shrinking sprites and when drawing layers over each other. Disabled, mixed pixels come out darker",
+	"Mixes colors as light when antialiasing sprites, when shrinking them and when drawing them over each other. Disabled, mixed pixels come out darker",
 	NULL,
 	"antialiasing",
 	{

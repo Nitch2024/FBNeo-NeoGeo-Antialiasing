@@ -38,7 +38,7 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 4. Interpolates frames with FlowScale (Metal Slug games, optional)
 5. Adds the UI on top
 
-Colors are mixed in linear space when antialiasing, shrinking and drawing the layers over each other (optional, on by default).
+Sprite colors are mixed in linear space when antialiasing, shrinking and drawing the layers over each other (optional, on by default).
 
 ## Install
 

@@ -112,6 +112,7 @@ static Target Color, Edges, Weights, Smooth;	// atlas sized
 static Target UiColor, UiEdges, UiWeights, UiSmooth;	// native resolution
 static Target Scratch, Frame;					// output sized
 static Target Canvas;							// sRGB: the layers are blended as light there, then copied to Frame
+static bool bDrawingUi;							// never linear: small letters would lose their dark borders
 static const Target* pOnto = &Frame;			// where the layers and the texts go
 static Target Last, Halfway, Final;			// frame generation: the previous frame, the generated one, with the fix layer
 static Target Luma[2][3], Flow[3];				// native resolution and less, one texel per cell
@@ -440,7 +441,7 @@ static void Use(const Program& p, const Target& t)
 	gl.Viewport(0, 0, t.w, t.h);
 	gl.UseProgram(p.nId);
 	gl.Uniform2f(p.uSize, (float)t.w, (float)t.h);
-	gl.Uniform1i(p.uLinear, NeoGLOpt.bLinear ? 2 : 0);
+	gl.Uniform1i(p.uLinear, (NeoGLOpt.bLinear && !bDrawingUi) ? 2 : 0);
 	gl.Disable(GL_FRAMEBUFFER_SRGB);
 }
 
@@ -448,7 +449,7 @@ static void Use(const Program& p, const Target& t)
 static void UseOnto(const Program& p, bool bGamma)
 {
 	Use(p, *pOnto);
-	if (pOnto != &Canvas || bGamma) return;
+	if (pOnto != &Canvas || bGamma || bDrawingUi) return;
 	gl.Uniform1i(p.uLinear, 3);
 	gl.Enable(GL_FRAMEBUFFER_SRGB);
 }
@@ -822,7 +823,7 @@ static void DrawImage(const void* pPixels, int w, int h, int nPitch)
 }
 
 // The fix layer, with the same filters as the sprites. bFiltered: that's already done
-static void DrawUi(const UINT32* pPixels, int w, int h, bool bFiltered)
+static void DrawUiLayer(const UINT32* pPixels, int w, int h, bool bFiltered)
 {
 	const int S = NeoGLOpt.nScale;
 
@@ -920,6 +921,13 @@ static void FillPass(const Program& p, const Target& t, GLuint nSource)
 	gl.DrawArrays(GL_TRIANGLES, 0, 3);
 }
 
+static void DrawUi(const UINT32* pPixels, int w, int h, bool bFiltered)
+{
+	bDrawingUi = true;
+	DrawUiLayer(pPixels, w, h, bFiltered);
+	bDrawingUi = false;
+}
+
 // Games running at 30 pictures per second show each one twice. Everything is shown one frame later here, and every first
 // frame of a new picture is replaced by one halfway from the previous picture. Returns the texture to show
 static GLuint GenerateFrame(int nWidth, int nHeight, UINT64 nHash)
@@ -985,8 +993,7 @@ static GLuint AddText(GLuint nShow, const NeoLayerFrame& f, UINT64 nText, int nW
 	if (!LastText.empty() && SizeTarget(Final, Frame.w, Frame.h)) {
 		gl.Disable(GL_BLEND);
 		gl.Disable(GL_SCISSOR_TEST);
-		const bool bCanvas = NeoGLOpt.bLinear && SizeTarget(Canvas, Frame.w, Frame.h);
-		pOnto = bCanvas ? &Canvas : &Final;
+		pOnto = &Final;
 		Use(pOut, *pOnto);
 		Bind(0, nShow);
 		gl.Uniform1i(pOut.uFlip, -1);
@@ -995,7 +1002,6 @@ static GLuint AddText(GLuint nShow, const NeoLayerFrame& f, UINT64 nText, int nW
 		gl.Enable(GL_SCISSOR_TEST);
 		if (NeoGLOpt.nUi != NEO_UI_OFF) DrawUi(&LastText[0], nWidth, nHeight, nUiHeld == nLastText);
 		else DrawImage(&LastText[0], nWidth, nHeight, nWidth * 4);
-		if (bCanvas) EndCanvas(Final);
 		pOnto = &Frame;
 		nUiHeld = nLastText;
 		nShow = Final.nTex;
