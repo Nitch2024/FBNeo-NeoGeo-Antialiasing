@@ -38,9 +38,7 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 
 ## Install
 
-It installs next to the regular FinalBurn Neo core. No ROMs or BIOS files are included.
-
-See [readme.txt](release/readme.txt) for the installation, options and known issues.
+[Download the zip](https://github.com/Nitch2024/FBNeo-NeoGeo-NextGen/releases/latest) and extract its folders into your RetroArch folder. More help and all the options are in [readme.txt](release/readme.txt).
 
 ## Build (Windows)
 
