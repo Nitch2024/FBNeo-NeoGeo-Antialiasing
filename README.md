@@ -6,9 +6,9 @@ A RetroArch core for Neo Geo games, based on [FinalBurn Neo](https://github.com/
 
 | Original | FXAA |
 | --- | --- |
-| ![SNK vs. Capcom - SVC Chaos, original](https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-Antialiasing/gh-pages/img/svc_original.png) | ![SNK vs. Capcom - SVC Chaos, FXAA](https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-Antialiasing/gh-pages/img/svc_fxaa.png) |
+| ![SNK vs. Capcom - SVC Chaos, original](https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-NextGen/gh-pages/img/svc_original.png) | ![SNK vs. Capcom - SVC Chaos, FXAA](https://raw.githubusercontent.com/Nitch2024/FBNeo-NeoGeo-NextGen/gh-pages/img/svc_fxaa.png) |
 
-**[See all 109 games](https://nitch2024.github.io/FBNeo-NeoGeo-Antialiasing/)**
+**[See all 109 games](https://nitch2024.github.io/FBNeo-NeoGeo-NextGen/)**
 
 ## Why not a normal FXAA/SMAA shader?
 
@@ -29,7 +29,7 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 
 It installs next to the regular FinalBurn Neo core. No ROMs or BIOS files are included.
 
-**[See the comparison](https://nitch2024.github.io/FBNeo-NeoGeo-Antialiasing/)**: 109 games, original and FXAA, full screen at 1x.
+**[See the comparison](https://nitch2024.github.io/FBNeo-NeoGeo-NextGen/)**: 109 games, original and FXAA, full screen at 1x.
 
 ## Install
 
