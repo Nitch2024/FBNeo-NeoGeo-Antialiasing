@@ -33,6 +33,8 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 1. Draws each grouped layer at its original size into an offscreen texture
 2. Runs FXAA or SMAA on the grouped layer, not on the whole screen
 3. Scales the layer to its size on screen, with FSR1 or nearest
+4. Interpolates frames with FlowScale (Metal Slug games, optional)
+5. Adds the UI on top
 
 ## Frame generation
 
