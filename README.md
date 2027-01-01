@@ -1,6 +1,14 @@
-# FinalBurn Neo (Neo Geo Antialiasing)
+# FBNeo NeoGeo NextGen
 
-A RetroArch core for Neo Geo games, based on [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) and its [libretro port](https://github.com/libretro/FBNeo).
+**Experience your favorite Neo Geo games like never before, with best-in-class antialiasing and frame generation that elevate the look and feel while respecting the original art direction and visuals of the games.**
+
+- **Sprite antialiasing:** FXAA or SMAA on the sprites themselves, not on the finished screen
+- **Improved scaling:** sprites shrunk by the game keep their details, and FSR1 takes them up to 8x
+- **Frame generation:** Metal Slug games, made to run at 30FPS, display a smoother 60FPS (experimental)
+
+**[Download the latest version](https://github.com/Nitch2024/FBNeo-NeoGeo-NextGen/releases/latest)** for RetroArch on Windows 64-bit. It's called "FinalBurn Neo (Neo Geo Antialiasing)" in RetroArch.
+
+Based on [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) and its [libretro port](https://github.com/libretro/FBNeo).
 
 **SNK vs. Capcom - SVC Chaos**, full screen at 1x
 
@@ -27,11 +35,20 @@ The Neo Geo has no background layers: everything is made of sprites. This core g
 2. Runs FXAA or SMAA on the grouped layer, not on the whole screen
 3. Scales the layer to its size on screen, with FSR1 or nearest
 
-It installs next to the regular FinalBurn Neo core. No ROMs or BIOS files are included.
+## Frame generation
+
+Metal Slug games run at 30FPS and show each picture twice. **Experimental 60FPS for Metal Slug Games** uses FlowScale to interpolate between frames and display a smoother 60FPS.
+
+- The UI is drawn on top afterwards, so scores and text stay clean
+- The emulated CPU runs at 200%, which avoids most of the slowdowns of the original games
+- It adds one frame of lag, and small things that flash can look broken for one frame
+- It's off by default: turn it on in Core Options > Antialiasing Settings
 
 **[See the comparison](https://nitch2024.github.io/FBNeo-NeoGeo-NextGen/)**: 109 games, original and FXAA, full screen at 1x.
 
 ## Install
+
+It installs next to the regular FinalBurn Neo core. No ROMs or BIOS files are included.
 
 See [readme.txt](release/readme.txt) for the installation, options and known issues.
 
@@ -53,8 +70,8 @@ This makes `fbneo_neogeo_antialiasing_libretro.dll`.
 |---|---|
 | `src/burn/drv/neogeo/neo_layers.cpp` | Groups sprites into layers |
 | `src/burner/libretro/retro_neo_gl.cpp` | Draws the layers with OpenGL 3.3 |
-| `src/burner/libretro/neo_gl/` | FXAA, SMAA and FSR1 shaders |
+| `src/burner/libretro/neo_gl/` | FXAA, SMAA, FSR1 and frame generation shaders |
 
 ## License
 
-FinalBurn Neo is for non-commercial use only, see [license.txt](src/license.txt). SMAA and FSR1 are under the MIT license. The original readme is in [README-FBNeo.md](README-FBNeo.md).
+FinalBurn Neo is for non-commercial use only, see [license.txt](src/license.txt). SMAA, FSR1 and [FlowScale](https://github.com/ForetSereine/flowscale-improved) are under the MIT license. The original readme is in [README-FBNeo.md](README-FBNeo.md).
