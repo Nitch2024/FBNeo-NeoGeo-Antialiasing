@@ -85,7 +85,7 @@ static struct {
 
 struct Target { GLuint nTex, nFbo; int w, h; };
 
-static const int NEO_UNITS = 12;		// texture units in use
+static const int NEO_UNITS = 14;		// texture units in use
 
 struct Program {
 	GLuint nId;
@@ -110,6 +110,7 @@ static GLuint nTexIndex, nTexPalette, nTexZoom, nTexArea, nTexSearch, nTexImage;
 static int nAtlasHeight, nPaletteRows, nImageW, nImageH;
 static Target Color, Edges, Weights, Smooth;	// atlas sized
 static Target UiColor, UiEdges, UiWeights, UiSmooth;	// native resolution
+static Target Maps[2][3];						// Spectrum 512, for the atlas and the UI: edges, and 32 of them per texel along rows and columns
 static Target Scratch, Frame;					// output sized
 static Target Canvas;							// sRGB: the layers are blended as light there, then copied to Frame
 static bool bDrawingUi;							// never linear: small letters would lose their dark borders
@@ -130,7 +131,7 @@ static UINT64 nLastText;
 static NeoGLOptions DoneOpt;
 static GLuint nDoneAtlas;
 static Program pLuma, pFlow, pHalfway;
-static Program pPalettize, pFxaa, pEdges, pWeights, pBlend, pPick, pEasu, pRcas, pImage, pOut;
+static Program pPalettize, pFxaa, pSpectrum, pMaps[3], pEdges, pWeights, pBlend, pPick, pEasu, pRcas, pImage, pOut;
 static std::vector<Vertex> Vertices;
 
 static GLuint Compile(GLenum nType, const std::string& sSource, const char* pszName)
@@ -189,7 +190,7 @@ static bool Build(Program& p, const char* pszName, const std::string& sVertex, c
 	gl.UseProgram(p.nId);
 	// texture units are fixed
 	static const char* const pszUnits[] = { "tSource", "tBlend", "tArea", "tSearch", "tPalette", "tZoom", "tIndex",
-		"tPrev", "tCur", "tPrevY", "tCurY", "tFlow" };
+		"tPrev", "tCur", "tPrevY", "tCurY", "tFlow", "tRows", "tCols" };
 	for (int i = 0; i < NEO_UNITS; i++) {
 		GLint u = gl.GetUniformLocation(p.nId, pszUnits[i]);
 		if (u >= 0) gl.Uniform1i(u, i);
@@ -244,17 +245,20 @@ static GLuint NewTexture(GLenum nFilter)
 	return t;
 }
 
-static bool SizeTarget(Target& t, int w, int h)
+// nFormat: GL_R8UI or GL_R32UI for whole numbers
+static bool SizeTarget(Target& t, int w, int h, GLenum nFormat = GL_RGBA8)
 {
 	if (t.nTex && t.w == w && t.h == h) return true;
 
 	gl.ActiveTexture(GL_TEXTURE0);
 	if (!t.nTex) {
-		t.nTex = NewTexture(GL_LINEAR);
+		t.nTex = NewTexture(nFormat == GL_RGBA8 ? GL_LINEAR : GL_NEAREST);
 		gl.GenFramebuffers(1, &t.nFbo);
 	}
 	gl.BindTexture(GL_TEXTURE_2D, t.nTex);
-	gl.TexImage2D(GL_TEXTURE_2D, 0, &t == &Canvas ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	if (&t == &Canvas) nFormat = GL_SRGB8_ALPHA8;
+	const bool bWhole = (nFormat == GL_R8UI || nFormat == GL_R32UI);
+	gl.TexImage2D(GL_TEXTURE_2D, 0, nFormat, w, h, 0, bWhole ? GL_RED_INTEGER : GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 	gl.BindFramebuffer(GL_FRAMEBUFFER, t.nFbo);
 	gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.nTex, 0);
 	t.w = w;
@@ -289,11 +293,12 @@ static void ForgetObjects()
 	memset(&Last, 0, sizeof(Last));
 	memset(&Halfway, 0, sizeof(Halfway));
 	memset(&Final, 0, sizeof(Final));
+	memset(Maps, 0, sizeof(Maps));
 	memset(Luma, 0, sizeof(Luma));
 	memset(Flow, 0, sizeof(Flow));
 	bLastValid = bDone = false;
-	Program* p[] = { &pPalettize, &pFxaa, &pEdges, &pWeights, &pBlend, &pPick, &pEasu, &pRcas, &pImage, &pOut };
-	for (int i = 0; i < 10; i++) memset(p[i], 0, sizeof(Program));
+	Program* p[] = { &pPalettize, &pFxaa, &pSpectrum, &pMaps[0], &pMaps[1], &pMaps[2], &pEdges, &pWeights, &pBlend, &pPick, &pEasu, &pRcas, &pImage, &pOut };
+	for (int i = 0; i < 14; i++) memset(p[i], 0, sizeof(Program));
 }
 
 static bool LoadFunctions()
@@ -369,6 +374,10 @@ static void ContextReset()
 	const std::string sQuad = NeoVsQuad, sFull = NeoVsFull;
 	bReady = Build(pPalettize, "palettize", sQuad, NeoPsPalettize)
 		&& Build(pFxaa,  "fxaa",  sQuad, NeoPsFxaa)
+		&& Build(pMaps[0], "spectrum 512 edges", sQuad, NeoPsSpectrumEdges)
+		&& Build(pMaps[1], "spectrum 512 rows", sQuad, NeoPsSpectrumRows)
+		&& Build(pMaps[2], "spectrum 512 columns", sQuad, NeoPsSpectrumCols)
+		&& Build(pSpectrum, "spectrum 512", sQuad, NeoPsSpectrum)
 		&& Build(pPick,  "pick",  sQuad, NeoPsPick)
 		&& Build(pEasu,  "easu",  sQuad, NeoPsEasu)
 		&& Build(pRcas,  "rcas",  sQuad, NeoPsRcas)
@@ -394,8 +403,12 @@ static void ContextDestroy()
 			if (t[i]->nFbo) gl.DeleteFramebuffers(1, &t[i]->nFbo);
 			if (t[i]->nTex) gl.DeleteTextures(1, &t[i]->nTex);
 		}
-		Program* p[] = { &pPalettize, &pFxaa, &pEdges, &pWeights, &pBlend, &pPick, &pEasu, &pRcas, &pImage, &pOut };
-		for (int i = 0; i < 10; i++) if (p[i]->nId) gl.DeleteProgram(p[i]->nId);
+		for (int i = 0; i < 6; i++) {
+			if (Maps[i / 3][i % 3].nFbo) gl.DeleteFramebuffers(1, &Maps[i / 3][i % 3].nFbo);
+			if (Maps[i / 3][i % 3].nTex) gl.DeleteTextures(1, &Maps[i / 3][i % 3].nTex);
+		}
+		Program* p[] = { &pPalettize, &pFxaa, &pSpectrum, &pMaps[0], &pMaps[1], &pMaps[2], &pEdges, &pWeights, &pBlend, &pPick, &pEasu, &pRcas, &pImage, &pOut };
+		for (int i = 0; i < 14; i++) if (p[i]->nId) gl.DeleteProgram(p[i]->nId);
 		GLuint x[] = { nTexIndex, nTexPalette, nTexZoom, nTexArea, nTexSearch, nTexImage };
 		gl.DeleteTextures(6, x);
 		gl.DeleteBuffers(1, &nVbo);
@@ -483,7 +496,28 @@ static void PushQuad(float x0, float y0, float x1, float y1, float u0, float v0,
 	}
 }
 
-// FXAA or SMAA, returns the texture with the result. The nCount uploaded vertices from nFirst cover what's needed.
+// The maps of Spectrum 512 for an area to filter, inside one layer: its edges, then what holds them along rows and columns.
+// The search ends at the outline of the layer at the latest, so what the maps hold elsewhere doesn't matter
+struct MapArea { int x0, y0, x1, y1; int nTop, nBottom; };	// nTop, nBottom: the lines of the layer
+static std::vector<MapArea> MapAreas;
+
+static void PushMaps()
+{
+	const float q[4] = { 0, 0, 0, 0 };
+	for (int i = 0; i < 3; i++) {
+		for (size_t k = 0; k < MapAreas.size(); k++) {
+			const MapArea& a = MapAreas[k];
+			// a search goes up to 32 lines away
+			const int y0 = std::max(a.y0 - 33, a.nTop), y1 = std::min(a.y1 + 33, a.nBottom);
+			if (i == 0) PushQuad(a.x0, y0, a.x1, y1, 0, 0, 0, 0, q, 0, 0, 0);
+			if (i == 1) PushQuad(a.x0 / 32 * 2, std::max(a.y0 - 1, a.nTop), (a.x1 + 31) / 32 * 2 + 2, a.y1, 0, 0, 0, 0, q, 0, 0, 0);
+			if (i == 2) PushQuad(a.x0, y0 / 32 * 2, a.x1, (y1 + 31) / 32 * 2 + 2, 0, 0, 0, 0, q, 0, 0, 0);
+		}
+	}
+}
+
+// FXAA, SMAA or Spectrum 512, returns the texture with the result. The nCount uploaded vertices from nFirst cover what's needed,
+// for Spectrum 512 the ones of PushMaps() follow.
 // bBorrow: leave out the borrowed texels (tIndex)
 static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target& tWeights, const Target& tSmooth, GLint nFirst, GLsizei nCount, bool bBorrow)
 {
@@ -495,6 +529,28 @@ static GLuint Antialias(const Target& tColor, const Target& tEdges, const Target
 		gl.Uniform1i(pFxaa.uEnds, NeoGLOpt.bEnds);
 		gl.Uniform1i(pFxaa.uThin, NeoGLOpt.bThin);
 		gl.Uniform1i(pFxaa.uBorrow, bBorrow);
+		gl.DrawArrays(GL_TRIANGLES, nFirst, nCount);
+		return tSmooth.nTex;
+	}
+
+	if (NeoGLOpt.nAa == NEO_AA_SPECTRUM) {
+		Target* m = Maps[&tColor == &UiColor];
+		const int w = tColor.w, h = tColor.h;
+		if (!SizeTarget(m[0], w, h, GL_R8UI) || !SizeTarget(m[1], ((w + 31) / 32 + 1) * 2, h, GL_R32UI)
+			|| !SizeTarget(m[2], w, ((h + 31) / 32 + 1) * 2, GL_R32UI)) return tColor.nTex;
+		const GLsizei nMap = (GLsizei)MapAreas.size() * 6;
+		for (int i = 0; i < 3; i++) {
+			Bind(0, i == 0 ? tColor.nTex : m[0].nTex);
+			Use(pMaps[i], m[i]);
+			gl.Scissor(0, 0, m[i].w, m[i].h);
+			gl.DrawArrays(GL_TRIANGLES, nFirst + nCount + i * nMap, nMap);
+		}
+		gl.Scissor(0, 0, w, h);
+		Bind(0, tColor.nTex);
+		Bind(12, m[1].nTex);
+		Bind(13, m[2].nTex);
+		Use(pSpectrum, tSmooth);
+		gl.Uniform1i(pSpectrum.uBorrow, bBorrow);
 		gl.DrawArrays(GL_TRIANGLES, nFirst, nCount);
 		return tSmooth.nTex;
 	}
@@ -568,22 +624,27 @@ static GLuint FilterAtlas(const NeoLayerFrame& f)
 	}
 	const GLsizei nAll = (GLsizei)Vertices.size();
 	// slices sharing a layer mostly need the same lines of it
-	struct Lines { int u, v, w, v0, v1; };
+	struct Lines { int u, v, w, h, v0, v1; };
 	static std::vector<Lines> Shown;
 	Shown.clear();
 	for (size_t i = 0; i < f.Layers.size(); i++) {
 		const NeoLayer& l = f.Layers[i];
-		Lines n = { l.u, l.v, l.w, 0, 0 };
+		Lines n = { l.u, l.v, l.w, l.h, 0, 0 };
 		if (ShownLines(f, l, n.v0, n.v1)) Shown.push_back(n);
 	}
 	std::sort(Shown.begin(), Shown.end(), [](const Lines& a, const Lines& b) { return a.v != b.v ? a.v < b.v : a.u != b.u ? a.u < b.u : a.v0 < b.v0; });
+	MapAreas.clear();
 	for (size_t i = 0; i < Shown.size(); ) {
 		Lines n = Shown[i];
 		for (i++; i < Shown.size() && Shown[i].v == n.v && Shown[i].u == n.u && Shown[i].v0 <= n.v1; i++) n.v1 = std::max(n.v1, Shown[i].v1);
 		const float q[4] = { 0, 0, 0, 0 };
 		const int g = NEO_LAYER_GUTTER;
 		PushQuad(n.u - g, n.v0, n.u + n.w + g, n.v1, 0, 0, 0, 0, q, 0, 0, 0);
+		const MapArea a = { n.u - g, n.v0, n.u + n.w + g, n.v1, n.v - g, n.v + n.h + g };
+		MapAreas.push_back(a);
 	}
+	const GLsizei nShown = (GLsizei)Vertices.size() - nAll;
+	if (NeoGLOpt.nAa == NEO_AA_SPECTRUM) PushMaps();
 	Upload();
 
 	gl.Disable(GL_BLEND);
@@ -597,7 +658,7 @@ static GLuint FilterAtlas(const NeoLayerFrame& f)
 	gl.DrawArrays(GL_TRIANGLES, 0, nAll);
 
 	Bind(6, nTexIndex);
-	return Antialias(Color, Edges, Weights, Smooth, nAll, (GLsizei)Vertices.size() - nAll, true);
+	return Antialias(Color, Edges, Weights, Smooth, nAll, nShown, true);
 }
 
 static void SetTint(const Program& p, int nLayer)
@@ -862,8 +923,11 @@ static void DrawUiLayer(const UINT32* pPixels, int w, int h, bool bFiltered)
 		gl.DrawArrays(GL_TRIANGLES, 0, 3);
 		Vertices.clear();
 		PushQuad(0, 0, w, h, 0, 0, 0, 0, q, 0, 0, 0);
+		const MapArea a = { 0, 0, w, h, 0, h };
+		MapAreas.assign(1, a);
+		if (NeoGLOpt.nAa == NEO_AA_SPECTRUM) PushMaps();
 		Upload();
-		Antialias(UiColor, UiEdges, UiWeights, UiSmooth, 0, (GLsizei)Vertices.size(), false);
+		Antialias(UiColor, UiEdges, UiWeights, UiSmooth, 0, 6, false);
 	}
 	const GLuint nTex = (NeoGLOpt.nAa == NEO_AA_OFF) ? UiColor.nTex : UiSmooth.nTex;
 

@@ -5,17 +5,17 @@
 
 // OpenGL renderer for the Neo Geo sprite layers (burn/drv/neogeo/neo_layers.h)
 //
-// For each layer: unscaled palette indices -> palettized offscreen texture -> FXAA or SMAA -> scaled to its size on
+// For each layer: unscaled palette indices -> palettized offscreen texture -> FXAA, SMAA or Spectrum 512 -> scaled to its size on
 // screen with FSR1 (EASU, then RCAS) -> blended on the frame.
 
-enum { NEO_AA_OFF = 0, NEO_AA_FXAA, NEO_AA_SMAA };
+enum { NEO_AA_OFF = 0, NEO_AA_FXAA, NEO_AA_SMAA, NEO_AA_SPECTRUM };
 enum { NEO_UI_OFF = 0, NEO_UI_AA, NEO_UI_AA_FSR };
 enum { NEO_FSR_OFF = 0, NEO_FSR_ZOOMED, NEO_FSR_ALL };
 
 struct NeoGLOptions {
 	bool bEnabled;			// read when the game is loaded
 	int nScale;				// output resolution, multiple of the native one
-	int nAa;				// antialiasing: none, FXAA, SMAA
+	int nAa;				// antialiasing: none, FXAA, SMAA, Spectrum 512
 	int nSmaa;				// SMAA preset, 1-4: low, medium, high, ultra
 	bool bEnds;				// antialiasing blends toward the shade found at the end of an edge
 	bool bThin;				// smooth both sides of outlines one pixel wide
@@ -25,6 +25,7 @@ struct NeoGLOptions {
 	float fSharpness;		// RCAS attenuation in stops, 0 = sharpest, < 0 = no RCAS
 	bool bShowLayers;		// debug: tint each layer
 	bool bFrameGen;			// games running at half the frame rate: replace the repeated pictures
+	bool bDebugKeys;		// keypad keys change the antialiasing method
 };
 
 extern NeoGLOptions NeoGLOpt;

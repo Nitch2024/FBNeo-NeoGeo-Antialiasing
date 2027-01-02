@@ -3,8 +3,9 @@ FinalBurn Neo (Neo Geo Next-Gen) - RetroArch core for Neo Geo games
 
 The Neo Geo has no background layers, everything is made of sprites. This core
 groups the sprites that connect to each other and share the same zoom into
-layers. FXAA or SMAA runs on each grouped layer, not on the whole screen, and
-scaled layers go through FSR1. The filtering and scaling run on the GPU.
+layers. FXAA, SMAA or Spectrum 512 runs on each grouped layer, not on the whole
+screen, and scaled layers go through FSR1. The filtering and scaling run on the
+GPU.
 
 WHY NOT A NORMAL FXAA/SMAA SHADER?
   A shader runs on the finished screen, and that's too late for scaled sprites.
@@ -45,12 +46,15 @@ OPTIONS (Quick Menu > Core Options > Antialiasing Settings)
                                       Reload the game to apply it
   Output scale                        1x (default) to 8x
   Antialiasing method                 FXAA (default), SMAA low, medium, high or
-                                      ultra, or disabled
+                                      ultra, Spectrum 512, or disabled.
+                                      Spectrum 512 is based on the one of the
+                                      Atari ST paint program
   Edges tuning                        Avoids dark spots on artwork that's
-                                      already smooth. On by default
+                                      already smooth. On by default. Only for FXAA
+                                      and SMAA, Spectrum 512 always does it
   Smooth thin outlines                Smooths both sides of outlines one pixel
                                       wide, common on small characters. On by
-                                      default
+                                      default. Not used by Spectrum 512
   Linear blending                     Mixes colors as light when antialiasing
                                       sprites, shrinking them and drawing them
                                       over each other. Disabled, mixed pixels come
@@ -64,6 +68,9 @@ OPTIONS (Quick Menu > Core Options > Antialiasing Settings)
   Sharpening                          Sharpens shrunk sprites at all scales,
                                       layers at scales higher than 1x
   Debug Mode                          Tints each layer with its own color
+  Debug keys                          Changes the antialiasing method with the
+                                      keypad: 0 = none, 1 = FXAA, 2 = SMAA ultra,
+                                      3 = Spectrum 512. Off by default
   Experimental 60FPS for Metal Slug   Metal Slug games run at 30FPS. This uses
   Games                               FlowScale to interpolate between frames
                                       and display a smoother 60FPS. It also runs

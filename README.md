@@ -2,7 +2,7 @@
 
 **Experience your favorite Neo Geo games like never before, with best-in-class antialiasing and frame generation that elevate the look and feel while respecting the original art direction and visuals of the games.**
 
-- **Sprite antialiasing:** FXAA or SMAA on the sprites themselves, not on the finished screen
+- **Sprite antialiasing:** FXAA, SMAA or Spectrum 512 on the sprites themselves, not on the finished screen
 - **Improved scaling:** sprites shrunk by the game keep their details, and FSR1 takes them up to 8x
 - **Frame generation:** Metal Slug games, made to run at 30FPS, display a smoother 60FPS (experimental)
 
@@ -33,7 +33,7 @@ They both work on the finished screen, and that's too late.
 The Neo Geo has no background layers: everything is made of sprites. This core groups the sprites that connect to each other and share the same zoom into layers, then, on the GPU:
 
 1. Draws each grouped layer at its original size into an offscreen texture
-2. Runs FXAA or SMAA on the grouped layer, not on the whole screen
+2. Runs FXAA, SMAA or Spectrum 512 on the grouped layer, not on the whole screen
 3. Scales the layer to its size on screen, with FSR1 or nearest
 4. Interpolates frames with FlowScale (Metal Slug games, optional)
 5. Adds the UI on top
@@ -62,8 +62,8 @@ This makes `fbneo_neogeo_nextgen_libretro.dll`.
 |---|---|
 | `src/burn/drv/neogeo/neo_layers.cpp` | Groups sprites into layers |
 | `src/burner/libretro/retro_neo_gl.cpp` | Draws the layers with OpenGL 3.3 |
-| `src/burner/libretro/neo_gl/` | FXAA, SMAA, FSR1 and frame generation shaders |
+| `src/burner/libretro/neo_gl/` | FXAA, SMAA, Spectrum 512, FSR1 and frame generation shaders |
 
 ## License
 
-FinalBurn Neo is for non-commercial use only, see [license.txt](src/license.txt). SMAA, FSR1 and [FlowScale](https://github.com/ForetSereine/flowscale-improved) are under the MIT license. The original readme is in [README-FBNeo.md](README-FBNeo.md).
+FinalBurn Neo is for non-commercial use only, see [license.txt](src/license.txt). SMAA, FSR1 and [FlowScale](https://github.com/ForetSereine/flowscale-improved) are under the MIT license. The Spectrum 512 antialiasing comes from [SP512AA](https://github.com/Nitch2024/SP512AA), based on the ANTI-ALIAS button of Spectrum 512 (Atari ST, 1987) by Boris Tsikanovsky (Trio Engineering). The original readme is in [README-FBNeo.md](README-FBNeo.md).

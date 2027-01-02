@@ -440,13 +440,20 @@ static void JoinLayers(INT32 j, INT32 i, INT32 du, INT32 dv, bool bSeam)
 	nBuildCount--;
 }
 
-// Consecutive sprites first: an object standing exactly next to another one would lose some of its columns to it
-static void MergeConsecutive()
+// Consecutive sprites first: an object standing exactly next to another one would lose some of its columns to it.
+// bLevel: only the ones side by side on the same lines. They go before the others, or a part of a picture would join what
+// was drawn just before when it happens to start at its edge, and leave the parts overlapping that on their own
+static void MergeConsecutive(bool bLevel)
 {
 	for (INT32 i = 1; i < nBuildCount; ) {
 		const BuildLayer& a = Build[i - 1];
 		const BuildLayer& b = Build[i];
 		INT32 du, dv;
+		if (bLevel) {
+			const NeoStrip& p = a.Strips.back().s;
+			const NeoStrip& q = b.Strips[0].s;
+			if (p.y != q.y || p.nSize != q.nSize || !StripsConnect(p, q, du, dv)) { i++; continue; }
+		}
 		if (!LayersSeam(a, b, du, dv) && !LayersOverlap(a, b, true) && LayersConnect(a, b, true, du, dv) && !LayersCollide(a, b, du, dv)) JoinLayers(i - 1, i, du, dv, false);
 		else i++;
 	}
@@ -1100,7 +1107,8 @@ void NeoLayersEndSlice()
 	nSliceCount++;
 
 	// Attach the chains to each other, from the back to the front
-	MergeConsecutive();
+	MergeConsecutive(true);
+	MergeConsecutive(false);
 	for (INT32 i = 1; i < nBuildCount; ) {
 		INT32 nOld = nBuildCount;
 		MergeDown(i);

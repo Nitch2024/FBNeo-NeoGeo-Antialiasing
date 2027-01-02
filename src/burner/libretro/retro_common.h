@@ -277,6 +277,9 @@ void set_neogeo_bios_availability(char *szName, uint32_t crc, bool ignoreCrc);
 void evaluate_neogeo_bios_mode(const char* drvname);
 void set_environment();
 void check_variables(void);
+#ifdef NEO_LAYER_RENDERER
+void NeoAntialiasingKeys();
+#endif
 int HandleMessage(enum retro_log_level level, TCHAR* szFormat, ...);
 char* strqtoken(char* s, const char* delims);
 INT32 create_variables_from_ipses();

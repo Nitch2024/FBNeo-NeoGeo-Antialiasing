@@ -1810,6 +1810,10 @@ void retro_run()
 #endif
 	video_cb(pBurnDraw, nGameWidth, nGameHeight, nBurnPitch);
 
+#ifdef NEO_LAYER_RENDERER
+	if (NeoGLActive() && NeoGLOpt.bDebugKeys) NeoAntialiasingKeys();
+#endif
+
 	bool updated = false;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
 	{

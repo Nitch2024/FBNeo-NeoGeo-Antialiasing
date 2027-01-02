@@ -471,7 +471,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_aa = {
 	"fbneo-neogeo-layer-aa",
 	"Antialiasing: antialiasing method",
 	"Antialiasing method",
-	"Applied to each layer before it gets scaled. FXAA is a single light pass, SMAA is more precise but takes three passes",
+	"Applied to each layer before it gets scaled. FXAA is a single light pass, SMAA is more precise but takes three passes. Spectrum 512 is the one of the Atari ST paint program",
 	NULL,
 	"antialiasing",
 	{
@@ -480,6 +480,7 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_aa = {
 		{ "smaa-medium", "SMAA medium" },
 		{ "smaa-high", "SMAA high" },
 		{ "smaa-ultra", "SMAA ultra" },
+		{ "spectrum512", "Spectrum 512" },
 		{ "disabled", NULL },
 		{ NULL, NULL },
 	},
@@ -595,6 +596,20 @@ static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_debug = {
 	"Antialiasing: Debug Mode",
 	"Debug Mode",
 	"Shows how sprites are grouped: tints each layer with its own colour",
+	NULL,
+	"antialiasing",
+	{
+		{ "disabled", NULL },
+		{ "enabled", NULL },
+		{ NULL, NULL },
+	},
+	"disabled"
+};
+static struct retro_core_option_v2_definition var_fbneo_neogeo_layer_keys = {
+	"fbneo-neogeo-layer-keys",
+	"Antialiasing: Debug keys",
+	"Debug keys",
+	"Changes the antialiasing method with the keypad: 0 = none, 1 = FXAA, 2 = SMAA ultra, 3 = Spectrum 512",
 	NULL,
 	"antialiasing",
 	{
@@ -1295,6 +1310,7 @@ void set_environment()
 		vars_systems.push_back(&var_fbneo_neogeo_layer_sharpness);
 		vars_systems.push_back(&var_fbneo_neogeo_framegen);
 		vars_systems.push_back(&var_fbneo_neogeo_layer_debug);
+		vars_systems.push_back(&var_fbneo_neogeo_layer_keys);
 	}
 #endif
 	// Add the Neo Geo core options
@@ -1810,6 +1826,34 @@ static bool is_metal_slug()
 }
 #endif
 
+#ifdef NEO_LAYER_RENDERER
+// "Debug keys" option: keypad 0 to 3 choose the antialiasing method, and show its name
+void NeoAntialiasingKeys()
+{
+	static const struct { unsigned nKey; const char* pszValue; const char* pszName; } Keys[] = {
+		{ RETROK_KP0, "disabled",    "off" },
+		{ RETROK_KP1, "fxaa",        "FXAA" },
+		{ RETROK_KP2, "smaa-ultra",  "SMAA ultra" },
+		{ RETROK_KP3, "spectrum512", "Spectrum 512" },
+	};
+	static bool bWasDown[4];
+
+	for (int i = 0; i < 4; i++) {
+		const bool bDown = input_cb(0, RETRO_DEVICE_KEYBOARD, 0, Keys[i].nKey) != 0;
+		const bool bPressed = bDown && !bWasDown[i];
+		bWasDown[i] = bDown;
+		if (!bPressed) continue;
+
+		struct retro_variable var = { var_fbneo_neogeo_layer_aa.key, Keys[i].pszValue };
+		const bool bSet = environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &var);
+		char szText[128];
+		snprintf(szText, sizeof(szText), "Antialiasing: %s", bSet ? Keys[i].pszName : "can't be changed");
+		struct retro_message_ext msg = { szText, 2000, 3, RETRO_LOG_INFO, RETRO_MESSAGE_TARGET_OSD, RETRO_MESSAGE_TYPE_STATUS, -1 };
+		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
+	}
+}
+#endif
+
 void check_variables(void)
 {
 	struct retro_variable var = {0};
@@ -1984,7 +2028,8 @@ void check_variables(void)
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 		{
 			static const char* const pszSmaa[] = { "smaa-low", "smaa-medium", "smaa-high", "smaa-ultra" };
-			NeoGLOpt.nAa = (strcmp(var.value, "fxaa") == 0) ? NEO_AA_FXAA : NEO_AA_OFF;
+			NeoGLOpt.nAa = (strcmp(var.value, "fxaa") == 0) ? NEO_AA_FXAA
+				: (strcmp(var.value, "spectrum512") == 0) ? NEO_AA_SPECTRUM : NEO_AA_OFF;
 			for (int i = 0; i < 4; i++) {
 				if (strcmp(var.value, pszSmaa[i]) == 0) {
 					NeoGLOpt.nAa = NEO_AA_SMAA;
@@ -2016,6 +2061,10 @@ void check_variables(void)
 		var.key = var_fbneo_neogeo_layer_sharpness.key;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
 			NeoGLOpt.fSharpness = (strcmp(var.value, "disabled") == 0) ? -1.0f : (float)atof(var.value);
+
+		var.key = var_fbneo_neogeo_layer_keys.key;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+			NeoGLOpt.bDebugKeys = (strcmp(var.value, "enabled") == 0);
 
 		var.key = var_fbneo_neogeo_layer_debug.key;
 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
